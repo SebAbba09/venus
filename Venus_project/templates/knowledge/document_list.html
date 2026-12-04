@@ -1,0 +1,135 @@
+{% extends "knowledge/base.html" %}
+{% block title %}Bibliothèque documentaire{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Bibliothèque</p>
+      <h1>Documents institutionnels</h1>
+    </div>
+    <a href="{% url 'knowledge:document-create' %}" class="vm-doc-button vm-doc-button--primary">Nouveau document</a>
+  </div>
+</section>
+
+<form method="get" class="vm-doc-filters" aria-label="Filtres de documents">
+  <div class="vm-doc-filter">
+    <label for="filter-status">Statut</label>
+    <select id="filter-status" name="status" onchange="this.form.submit()">
+      <option value="">— Tous —</option>
+      {% for val, label in status_choices %}
+        <option value="{{ val }}" {% if val == selected_status %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="vm-doc-filter">
+    <label for="filter-access">Accès</label>
+    <select id="filter-access" name="access_level" onchange="this.form.submit()">
+      <option value="">— Tous —</option>
+      {% for val, label in access_choices %}
+        <option value="{{ val }}" {% if val == selected_access %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  {% if selected_status or selected_access %}
+    <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--compact">Effacer les filtres</a>
+  {% endif %}
+</form>
+
+{% if doc_list %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-table-wrap">
+    <table class="vm-doc-table" aria-label="Liste des documents">
+      <thead>
+        <tr>
+          <th scope="col">Titre</th>
+          <th scope="col">Catégorie</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Accès</th>
+          <th scope="col">Propriétaire</th>
+          <th scope="col">Version courante</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in doc_list %}
+        {% with doc=entry.document ver=entry.current_version %}
+        <tr>
+          <td data-label="Titre">
+            <div class="vm-doc-title-block">
+              <strong>{{ entry.display_title }}</strong>
+              {% if not entry.masked and doc.description %}
+                <span>{{ doc.description|truncatechars:110 }}</span>
+              {% endif %}
+            </div>
+          </td>
+          <td data-label="Catégorie">{% if entry.masked %}<em>masquée</em>{% else %}{{ doc.category.name }}{% endif %}</td>
+          <td data-label="Statut">
+            <span class="vm-doc-badge vm-doc-badge--{{ doc.status }}">{{ doc.get_status_display }}</span>
+          </td>
+          <td data-label="Accès">{{ doc.get_access_level_display }}</td>
+          <td data-label="Propriétaire">{% if entry.masked %}<em>masqué</em>{% else %}{{ doc.owner.username|default:"—" }}{% endif %}</td>
+          <td data-label="Version courante">
+            {% if ver %}
+              <span class="vm-doc-version">v{{ ver.version_number }}{% if not entry.masked %} — {{ ver.original_filename }}{% endif %}</span>
+            {% else %}
+              <em>Aucune version</em>
+            {% endif %}
+          </td>
+          <td data-label="Actions">
+            <div class="vm-doc-actions">
+              <a href="{% url 'knowledge:document-upload' doc.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Upload</a>
+
+              {% if ver and not entry.masked %}
+                <a href="{% url 'knowledge:document-download' doc.pk %}" class="vm-doc-button vm-doc-button--primary vm-doc-button--small">Télécharger</a>
+              {% endif %}
+
+              {% if doc.status != 'active' %}
+                {% if ver %}
+                  <form method="post" action="{% url 'knowledge:document-publish' doc.pk %}" class="vm-doc-action-form">
+                    {% csrf_token %}
+                    <button type="submit" class="vm-doc-button vm-doc-button--success vm-doc-button--small" data-confirm-message="Publier « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
+                      Publier
+                    </button>
+                  </form>
+                {% else %}
+                  <span class="vm-doc-button vm-doc-button--neutral vm-doc-button--small vm-doc-button--disabled" title="Upload d'abord un fichier avant de pouvoir publier">
+                    Publier (aucune version)
+                  </span>
+                {% endif %}
+              {% endif %}
+
+              {% if doc.status == 'active' %}
+                <form method="post" action="{% url 'knowledge:document-deactivate' doc.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-doc-button vm-doc-button--warning vm-doc-button--small" data-confirm-message="Désactiver « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
+                    Désactiver
+                  </button>
+                </form>
+              {% endif %}
+
+              {% if doc.status != 'archived' %}
+                <form method="post" action="{% url 'knowledge:document-archive' doc.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-doc-button vm-doc-button--danger vm-doc-button--small" data-confirm-message="Archiver « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
+                    Archiver
+                  </button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+  <section class="vm-doc-panel vm-doc-panel--empty">
+    <p>Aucun document trouvé{% if selected_status or selected_access %} avec ces filtres{% endif %}.</p>
+  </section>
+{% endif %}
+{% endblock %}

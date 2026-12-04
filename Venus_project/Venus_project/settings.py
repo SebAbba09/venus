@@ -1,20 +1,69 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-dev-key-change-me")
 
-DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() == "true"
+def _environment_bool(name, default):
+    value = os.getenv(name)
+    if value is None:
+        return default
 
-ALLOWED_HOSTS = [
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ImproperlyConfigured(f"{name} must be set to a boolean value.")
+
+
+DJANGO_ENV = os.getenv("DJANGO_ENV", "development").strip().lower()
+if DJANGO_ENV not in {"development", "production"}:
+    raise ImproperlyConfigured("DJANGO_ENV must be 'development' or 'production'.")
+
+IS_PRODUCTION = DJANGO_ENV == "production"
+
+if IS_PRODUCTION:
+    SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
+    if not SECRET_KEY:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be configured in production."
+        )
+    DEBUG = False
+else:
+    SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
+    SECRET_KEY = SECRET_KEY or "django-insecure-dev-key-change-me"
+    DEBUG = _environment_bool("DJANGO_DEBUG", True)
+
+_allowed_hosts_value = os.getenv("DJANGO_ALLOWED_HOSTS")
+if IS_PRODUCTION and (
+    not _allowed_hosts_value or not _allowed_hosts_value.strip()
+):
+    raise ImproperlyConfigured(
+        "DJANGO_ALLOWED_HOSTS must list at least one production host."
+    )
+if _allowed_hosts_value is None:
+    _allowed_hosts_value = "127.0.0.1,localhost"
+
+_configured_hosts = [
     host.strip()
-    for host in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    for host in _allowed_hosts_value.split(",")
     if host.strip()
 ]
+if IS_PRODUCTION:
+    if not _configured_hosts:
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOWED_HOSTS must list at least one production host."
+        )
+    if "*" in _configured_hosts:
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOWED_HOSTS must not contain '*' in production."
+        )
+ALLOWED_HOSTS = _configured_hosts
 
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
@@ -65,6 +114,7 @@ TEMPLATES = [
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',
+                'django.template.context_processors.csrf',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
@@ -77,12 +127,94 @@ WSGI_APPLICATION = 'Venus_project.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# SQLite reste le backend par defaut. PostgreSQL est explicite.
+_database_engine = os.environ.get("DJANGO_DB_ENGINE", "sqlite").strip().lower()
+if _database_engine in ("sqlite", "django.db.backends.sqlite3"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
     }
-}
+elif _database_engine in ("postgres", "postgresql", "django.db.backends.postgresql"):
+    _database_required = ("DJANGO_DB_NAME", "DJANGO_DB_USER", "DJANGO_DB_PASSWORD")
+    _database_missing = [name for name in _database_required if not os.environ.get(name)]
+    if _database_missing:
+        raise ImproperlyConfigured(
+            "PostgreSQL requires these environment variables: "
+            + ", ".join(_database_missing)
+        )
+    _database_port = os.environ.get("DJANGO_DB_PORT", "5432")
+    if not _database_port.isdigit() or not 1 <= int(_database_port) <= 65535:
+        raise ImproperlyConfigured("DJANGO_DB_PORT must be between 1 and 65535.")
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ["DJANGO_DB_NAME"],
+            "USER": os.environ["DJANGO_DB_USER"],
+            "PASSWORD": os.environ["DJANGO_DB_PASSWORD"],
+            "HOST": os.environ.get("DJANGO_DB_HOST") or "127.0.0.1",
+            "PORT": _database_port,
+            "OPTIONS": {"connect_timeout": 5},
+        }
+    }
+else:
+    raise ImproperlyConfigured(
+        "Unsupported DJANGO_DB_ENGINE; use sqlite or postgresql."
+    )
+
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    _test_settings = DATABASES["default"].get("TEST", {})
+    _source_database_name = DATABASES["default"]["NAME"]
+    _configured_test_name = _test_settings.get("NAME")
+    # Match Django's PostgreSQL convention when TEST.NAME is empty or absent.
+    _test_database_name = (
+        _configured_test_name or f"test_{_source_database_name}"
+    )
+
+    _environment_template = os.getenv(
+        "M2_TEST_DATABASE_TEMPLATE", ""
+    ).strip()
+    _has_explicit_template = "TEMPLATE" in _test_settings
+    _configured_template = _test_settings.get("TEMPLATE")
+
+    if (
+        _has_explicit_template
+        and _environment_template
+        and _configured_template != _environment_template
+    ):
+        raise ImproperlyConfigured(
+            "M2_TEST_DATABASE_TEMPLATE conflicts with "
+            "DATABASES['default']['TEST']['TEMPLATE']; configure one value "
+            "or make both values identical."
+        )
+
+    if _environment_template and not _has_explicit_template:
+        DATABASES["default"].setdefault("TEST", {})["TEMPLATE"] = (
+            _environment_template
+        )
+        _effective_template_name = _environment_template
+    elif _has_explicit_template:
+        _effective_template_name = _configured_template or "template1"
+    else:
+        # With no TEMPLATE clause, PostgreSQL uses template1 by default.
+        _effective_template_name = _environment_template or "template1"
+
+    if _test_database_name == _source_database_name:
+        raise ImproperlyConfigured(
+            "The effective PostgreSQL test database name must differ from "
+            "the source database name."
+        )
+    if _effective_template_name == _source_database_name:
+        raise ImproperlyConfigured(
+            "The PostgreSQL test database template must differ from the "
+            "source database name."
+        )
+    if _effective_template_name == _test_database_name:
+        raise ImproperlyConfigured(
+            "The PostgreSQL test database template must differ from the "
+            "effective test database name."
+        )
 
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators
@@ -138,12 +270,36 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-# securisations des sessions
-
-SESSION_COOKIE_SECURE = False  # Utiliser des cookies sécurisés (HTTPS)
+# Cookie Secure is enabled for production deployments, which must use HTTPS.
+SESSION_COOKIE_SECURE = IS_PRODUCTION
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True  # Expirer la session lorsque l'utilisateur ferme le navigateur
-CSRF_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = IS_PRODUCTION
 SESSION_COOKIE_HTTPONLY = True
+
+SECURE_SSL_REDIRECT = (
+    _environment_bool("DJANGO_SECURE_SSL_REDIRECT", False)
+    if IS_PRODUCTION
+    else False
+)
+if IS_PRODUCTION:
+    try:
+        SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "0"))
+    except ValueError as exc:
+        raise ImproperlyConfigured(
+            "DJANGO_SECURE_HSTS_SECONDS must be a non-negative integer."
+        ) from exc
+    if SECURE_HSTS_SECONDS < 0:
+        raise ImproperlyConfigured(
+            "DJANGO_SECURE_HSTS_SECONDS must be a non-negative integer."
+        )
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = _environment_bool(
+        "DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False
+    )
+    SECURE_HSTS_PRELOAD = _environment_bool("DJANGO_SECURE_HSTS_PRELOAD", False)
+else:
+    SECURE_HSTS_SECONDS = 0
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 LOGIN_URL = 'users:login'
 LOGIN_REDIRECT_URL = 'chat:conversation'
@@ -152,6 +308,101 @@ LOGOUT_REDIRECT_URL = 'users:login'
 M2_GENERATOR_BACKEND = os.getenv('M2_GENERATOR_BACKEND', 'stub').lower()
 M2_MODEL_NAME = os.getenv('M2_MODEL_NAME', '')
 M2_MODEL_PATH = os.getenv('M2_MODEL_PATH', '')
+M2_MODEL_REVISION = os.getenv('M2_MODEL_REVISION', '').strip()
 M2_CONTEXT_MESSAGE_LIMIT = int(os.getenv('M2_CONTEXT_MESSAGE_LIMIT', '8'))
-M2_EMBEDDING_PROVIDER = os.getenv('M2_EMBEDDING_PROVIDER', 'stub').lower()
+
+
+def _parse_chat_history_not_before(raw):
+    """Parse M2_CHAT_HISTORY_NOT_BEFORE (R1, fail-closed).
+
+    Chat messages created before this instant are never re-injected into the
+    generator context: they may quote private documents that their recipient
+    can no longer read since the confidentiality fix.  Nothing is deleted.
+    The value must be an ISO 8601 datetime with an explicit UTC offset.
+    Missing, empty, malformed or naive values are refused: there is no
+    fallback that would re-enable the old history.
+    """
+    from django.utils.dateparse import parse_datetime
+
+    if raw is None or not raw.strip():
+        raise ImproperlyConfigured(
+            "M2_CHAT_HISTORY_NOT_BEFORE must be set (ISO 8601 datetime with "
+            "an explicit UTC offset, e.g. 2026-12-03T21:00:00+00:00)."
+        )
+    try:
+        value = parse_datetime(raw.strip())
+    except ValueError:
+        value = None
+    if value is None:
+        raise ImproperlyConfigured(
+            "M2_CHAT_HISTORY_NOT_BEFORE is not a valid ISO 8601 datetime."
+        )
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ImproperlyConfigured(
+            "M2_CHAT_HISTORY_NOT_BEFORE must include an explicit UTC offset."
+        )
+    return value
+
+
+M2_CHAT_HISTORY_NOT_BEFORE = _parse_chat_history_not_before(
+    os.getenv('M2_CHAT_HISTORY_NOT_BEFORE')
+)
+M2_GENERATOR_MAX_NEW_TOKENS = int(os.getenv('M2_GENERATOR_MAX_NEW_TOKENS', '256'))
+if not 1 <= M2_GENERATOR_MAX_NEW_TOKENS <= 2048:
+    raise ImproperlyConfigured('M2_GENERATOR_MAX_NEW_TOKENS must be between 1 and 2048.')
+M2_GENERATOR_DEVICE = os.getenv('M2_GENERATOR_DEVICE', 'cpu').strip().lower()
+M2_GENERATOR_DTYPE = os.getenv('M2_GENERATOR_DTYPE', 'auto').strip().lower()
+M2_EMBEDDING_PROVIDER_DEFAULT = 'stub'
+M2_EMBEDDING_PROVIDER = os.getenv(
+    'M2_EMBEDDING_PROVIDER',
+    M2_EMBEDDING_PROVIDER_DEFAULT,
+).lower()
 M2_EMBEDDING_DIMENSION = int(os.getenv('M2_EMBEDDING_DIMENSION', '8'))
+M2_EMBEDDING_DEVICE = os.getenv('M2_EMBEDDING_DEVICE', 'cpu').lower()
+M2_HF_HOME = os.getenv('M2_HF_HOME') or None
+
+_M2_EMBEDDING_BATCH_SIZE_MAX = 64
+try:
+    M2_EMBEDDING_BATCH_SIZE = int(os.getenv('M2_EMBEDDING_BATCH_SIZE', '1'))
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        'M2_EMBEDDING_BATCH_SIZE must be an integer between 1 and 64.'
+    ) from exc
+if not 1 <= M2_EMBEDDING_BATCH_SIZE <= _M2_EMBEDDING_BATCH_SIZE_MAX:
+    raise ImproperlyConfigured(
+        'M2_EMBEDDING_BATCH_SIZE must be an integer between 1 and 64.'
+    )
+
+# Logging: console only by default (no file is created implicitly).
+# Policy: log identifiers, codes and exceptions; never the text of questions,
+# answers, chunks or documents, nor document titles.
+M2_LOG_LEVEL = os.getenv("M2_LOG_LEVEL", "INFO").strip().upper()
+if M2_LOG_LEVEL not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+    raise ImproperlyConfigured(
+        "M2_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL."
+    )
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "venus": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "venus",
+        },
+    },
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "chat": {"handlers": ["console"], "level": M2_LOG_LEVEL, "propagate": False},
+        "knowledge": {"handlers": ["console"], "level": M2_LOG_LEVEL, "propagate": False},
+    },
+}

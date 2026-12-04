@@ -1,0 +1,75 @@
+{% extends "knowledge/base.html" %}
+{% block title %}Upload — {{ display_title }}{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-panel-header vm-doc-panel-header--stack">
+    <div>
+      <p class="vm-doc-eyebrow">Import</p>
+      <h1>Uploader une version — {{ display_title }}</h1>
+    </div>
+    <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary">Retour à la liste</a>
+  </div>
+
+  <div class="vm-doc-meta-strip">
+    <div class="vm-doc-meta-item">
+      <span class="vm-doc-meta-label">Statut actuel</span>
+      <span class="vm-doc-badge vm-doc-badge--{{ document.status }}">{{ document.get_status_display }}</span>
+    </div>
+    <div class="vm-doc-meta-item">
+      <span class="vm-doc-meta-label">Accès</span>
+      <span class="vm-doc-pill">{{ document.get_access_level_display }}</span>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" novalidate class="vm-doc-form vm-doc-form--upload"
+        data-confirm-message="Ce document pourra être temporairement indisponible dans les réponses de l’assistant jusqu’à l’ingestion et l’indexation de la nouvelle version. Continuer ?"
+        onsubmit="return confirm(this.dataset.confirmMessage);">
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+      <ul class="vm-doc-errorlist" role="alert">
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+
+    <div class="vm-doc-form-group vm-doc-upload-field">
+      <label for="{{ form.file.id_for_label }}">{{ form.file.label }}</label>
+      {{ form.file }}
+      <p class="vm-doc-help-text">Formats acceptés : PDF, DOCX et TXT. La nouvelle version remplace la version courante pour le retrieval futur.</p>
+      <p class="vm-doc-help-text" role="note"><strong>Attention :</strong> tant que la nouvelle version n’est pas ingérée puis indexée, ce document est temporairement indisponible dans les réponses de l’assistant.</p>
+      {% if form.file.errors %}
+        <ul class="vm-doc-field-errors" role="alert">{% for e in form.file.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+
+    <div class="vm-doc-form-actions">
+      <button type="submit" class="vm-doc-button vm-doc-button--primary">Uploader</button>
+      <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary">Annuler</a>
+    </div>
+  </form>
+</section>
+
+{% if current_versions %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-panel-header vm-doc-panel-header--inline">
+    <h2>Versions existantes</h2>
+  </div>
+
+  <ul class="vm-doc-version-list">
+    {% for ver in current_versions %}
+      <li>
+        <div class="vm-doc-version-header">
+          <strong>v{{ ver.version_number }}</strong>
+          <span>{{ ver.original_filename }}</span>
+        </div>
+        <small>
+          uploadée le {{ ver.created_at|date:"d/m/Y H:i" }}
+          {% if ver.uploaded_by %}par {{ ver.uploaded_by.username }}{% endif %}
+        </small>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

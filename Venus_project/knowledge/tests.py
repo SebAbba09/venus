@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -40,6 +41,26 @@ class KnowledgeModelsTests(TestCase):
     def tearDown(self):
         reset_embedding_provider_cache()
         super().tearDown()
+
+    def _create_chunk_for_hash_test(self, title):
+        document = Document.objects.create(
+            title=title,
+            category=self.category,
+            created_by=self.user,
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            file='demo-chunk-hash.txt',
+            original_filename='demo-chunk-hash.txt',
+            checksum='a' * 64,
+            uploaded_by=self.user,
+        )
+        return DocumentChunk.objects.create(
+            document_version=version,
+            chunk_index=0,
+            content='contenu initial',
+        )
 
     def test_stub_embedding_provider_embeds_text_with_configured_dimension(self):
         provider = StubEmbeddingProvider(dimension=5)
@@ -219,6 +240,75 @@ class KnowledgeModelsTests(TestCase):
         self.assertEqual(str(chunk_one), f'{version} chunk 0')
         self.assertEqual(chunk_two.page_number, 2)
         self.assertEqual(chunk_two.section, 'Règlement')
+        self.assertEqual(
+            chunk_one.content_sha256,
+            hashlib.sha256(chunk_one.content.encode('utf-8')).hexdigest(),
+        )
+        self.assertEqual(
+            chunk_two.content_sha256,
+            hashlib.sha256(chunk_two.content.encode('utf-8')).hexdigest(),
+        )
+
+    def test_document_chunk_hash_is_recomputed_with_content_update_fields(self):
+        chunk = self._create_chunk_for_hash_test('DEMO - Chunk hash update')
+        chunk.content = 'texte modifié exact\n'
+
+        chunk.save(update_fields=('content',))
+        chunk.refresh_from_db()
+
+        self.assertEqual(chunk.content, 'texte modifié exact\n')
+        self.assertEqual(
+            chunk.content_sha256,
+            hashlib.sha256(chunk.content.encode('utf-8')).hexdigest(),
+        )
+
+    def test_saving_another_field_does_not_persist_unsaved_content(self):
+        chunk = self._create_chunk_for_hash_test('DEMO - Chunk partial update')
+        original_hash = chunk.content_sha256
+        chunk.content = 'contenu modifié seulement en mémoire'
+        chunk.section = 'Section modifiée'
+
+        chunk.save(update_fields=('section',))
+        chunk.refresh_from_db()
+
+        self.assertEqual(chunk.content, 'contenu initial')
+        self.assertEqual(chunk.content_sha256, original_hash)
+        self.assertEqual(chunk.section, 'Section modifiée')
+
+    def test_content_hash_cannot_be_saved_without_content(self):
+        chunk = self._create_chunk_for_hash_test('DEMO - Chunk hash-only update')
+        original_hash = chunk.content_sha256
+        chunk.content = 'contenu non enregistré'
+
+        with self.assertRaisesRegex(
+            ValueError,
+            'cannot be updated without saving content',
+        ):
+            chunk.save(update_fields=('content_sha256',))
+
+        chunk.refresh_from_db()
+        self.assertEqual(chunk.content, 'contenu initial')
+        self.assertEqual(chunk.content_sha256, original_hash)
+
+    def test_generator_update_fields_saves_ordinary_field(self):
+        chunk = self._create_chunk_for_hash_test('DEMO - Chunk generator update')
+        chunk.section = 'Section enregistrée'
+
+        chunk.save(update_fields=iter(('section',)))
+        chunk.refresh_from_db()
+
+        self.assertEqual(chunk.section, 'Section enregistrée')
+
+    def test_empty_update_fields_does_not_persist_content(self):
+        chunk = self._create_chunk_for_hash_test('DEMO - Chunk empty update')
+        original_hash = chunk.content_sha256
+        chunk.content = 'contenu modifié seulement en mémoire'
+
+        chunk.save(update_fields=())
+        chunk.refresh_from_db()
+
+        self.assertEqual(chunk.content, 'contenu initial')
+        self.assertEqual(chunk.content_sha256, original_hash)
 
     def test_document_version_file_stays_local_and_not_on_e_drive(self):
         document = Document.objects.create(
@@ -337,6 +427,13 @@ class KnowledgeModelsTests(TestCase):
         self.assertEqual(len(first_chunks), len(second_chunks))
         self.assertTrue(all(chunk.content for chunk in second_chunks))
         self.assertEqual(version.chunks.count(), len(second_chunks))
+        self.assertTrue(
+            all(
+                chunk.content_sha256
+                == hashlib.sha256(chunk.content.encode('utf-8')).hexdigest()
+                for chunk in second_chunks
+            )
+        )
 
     def test_ingestion_raises_for_missing_file_and_unknown_extension(self):
         document = Document.objects.create(
@@ -479,3 +576,37 @@ class KnowledgeModelsTests(TestCase):
             list(version.chunks.values_list('content', flat=True)),
             ['previous content'],
         )
+
+
+class LineStructurePreservationTests(TestCase):
+    LISTE = (
+        "Découvrez ci-dessous les filières :\n"
+        "Licence Télécommunications - Réseaux & Cybersécurité (Bac+3)\n"
+        "Licence Génie logiciel et Réseaux (Bac+3)\n"
+        "Master Big data & Intelligence artificielle (Bac+5)"
+    )
+
+    def test_token_count_is_unchanged(self):
+        counter = WhitespaceTokenCounter()
+        self.assertEqual(len(counter.tokenize(self.LISTE)), len(self.LISTE.split()))
+
+    def test_single_chunk_keeps_one_item_per_line(self):
+        chunks = chunk_text(self.LISTE)
+        self.assertEqual(len(chunks), 1)
+        lines = chunks[0].split("\n")
+        self.assertEqual(lines[1], "Licence Télécommunications - Réseaux & Cybersécurité (Bac+3)")
+        self.assertEqual(lines[3], "Master Big data & Intelligence artificielle (Bac+5)")
+
+    def test_chunk_boundaries_are_unchanged(self):
+        text = "\n".join(f"ligne {i} mot{i} autre{i}" for i in range(40))
+        counter = WhitespaceTokenCounter()
+        new = chunk_text(text, chunk_size=10, overlap=2, token_counter=counter)
+        flat = chunk_text(" ".join(text.split()), chunk_size=10, overlap=2, token_counter=counter)
+        self.assertEqual(len(new), len(flat))
+        self.assertEqual([c.split() for c in new], [c.split() for c in flat])
+
+    def test_chunk_starting_on_a_new_line_has_no_leading_newline(self):
+        text = "a b c\nd e f\ng h i"
+        chunks = chunk_text(text, chunk_size=3, overlap=0)
+        self.assertEqual(chunks, ["a b c", "d e f", "g h i"])
+

@@ -1,24 +1,55 @@
 import json
+import logging
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
+from django.db import transaction
 
 from .models import Conversation, Message
-from .services import get_generator
+from .rag import INSUFFICIENT_CONTEXT_MESSAGE, answer_with_retrieval
+from .services import GeneratorConfigurationError, get_generator
+
+
+logger = logging.getLogger(__name__)
+
+
+def _generation_disabled():
+    """True only when get_generator() would return the offline Stub (option B).
+
+    Mirrors chat.services.get_generator(): a missing setting defaults to
+    "stub"; an empty, non-string or unknown value is NOT the Stub (the API
+    then answers 503 generator_configuration_error), so no demo banner is
+    shown. Reads the setting only; never instantiates or loads a generator.
+    """
+    backend = getattr(settings, "M2_GENERATOR_BACKEND", "stub")
+    if not isinstance(backend, str):
+        return False
+    return backend.strip().lower() == "stub"
 
 
 @login_required
 def conversation_view(request):
-    return render(request, "chat/conversation.html")
+    return render(
+        request,
+        "chat/conversation.html",
+        {"generation_disabled": _generation_disabled()},
+    )
 
 
 def _get_recent_messages(conversation, limit=None):
     limit = limit or getattr(settings, 'M2_CONTEXT_MESSAGE_LIMIT', 8)
+    # R1: messages older than the confidentiality fix are never re-injected
+    # into the generator context (they may quote documents this user can no
+    # longer read).  The filter runs BEFORE the limit; nothing is deleted.
+    # The setting is mandatory: no fallback re-enables the old history.
+    not_before = settings.M2_CHAT_HISTORY_NOT_BEFORE
     messages = list(
-        conversation.messages.order_by('-created_at').values('role', 'content')[:limit]
+        conversation.messages.filter(created_at__gte=not_before)
+        .order_by('-created_at')
+        .values('role', 'content')[:limit]
     )
     return [
         {"role": item["role"], "content": item["content"]}
@@ -26,50 +57,143 @@ def _get_recent_messages(conversation, limit=None):
     ]
 
 
+# Upper bound of the BigAutoField primary key (signed 64-bit integer).
+_MAX_CONVERSATION_ID = 2**63 - 1
+# Longest accepted numeric string. 2**63 - 1 has 19 digits; the margin allows
+# a few leading zeros ("0012") while refusing excessively long strings before
+# any int() conversion.
+_MAX_CONVERSATION_ID_STRING_LENGTH = 25
+
+
+def _bad_request(message, code):
+    return JsonResponse({"error": message, "code": code}, status=400)
+
+
+def _parse_conversation_id(value):
+    """Return a positive int id, or None if `value` is not an accepted form.
+
+    Accepted: a JSON integer, or a non-empty string of ASCII digits only
+    (e.g. "12", "0012"), within [1, 2**63 - 1].
+    Rejected: booleans, floats, signs, spaces, empty or overlong strings,
+    non-ASCII digits and any other type.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        candidate = value
+    elif isinstance(value, str):
+        if not (
+            0 < len(value) <= _MAX_CONVERSATION_ID_STRING_LENGTH
+            and value.isascii()
+            and value.isdigit()
+        ):
+            return None
+        candidate = int(value)
+    else:
+        return None
+    if not 1 <= candidate <= _MAX_CONVERSATION_ID:
+        return None
+    return candidate
+
+
 @login_required
 @require_http_methods(["POST"])
 def message_view(request):
     try:
         payload = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON."}, status=400)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _bad_request("Invalid JSON.", "invalid_json")
+    if not isinstance(payload, dict):
+        return _bad_request("JSON body must be an object.", "invalid_payload")
 
     content = payload.get("message", "")
     if not isinstance(content, str) or not content.strip():
-        return JsonResponse({"error": "Message cannot be empty."}, status=400)
+        return _bad_request("Message cannot be empty.", "empty_message")
 
-    conversation_id = payload.get("conversation_id")
-    if conversation_id:
+    # Only an absent or null conversation_id starts a new conversation.
+    raw_conversation_id = payload.get("conversation_id")
+    conversation_id = None
+    if raw_conversation_id is not None:
+        conversation_id = _parse_conversation_id(raw_conversation_id)
+        if conversation_id is None:
+            return _bad_request(
+                "conversation_id must be a positive integer.",
+                "invalid_conversation_id",
+            )
+
+    if conversation_id is not None:
         conversation = Conversation.objects.filter(
             id=conversation_id,
             user=request.user,
         ).first()
         if conversation is None:
-            return JsonResponse({"error": "Conversation not found."}, status=404)
+            return JsonResponse(
+                {"error": "Conversation not found.", "code": "conversation_not_found"},
+                status=404,
+            )
+        recent_messages = _get_recent_messages(conversation)
     else:
-        conversation = Conversation.objects.create(user=request.user)
-
-    Message.objects.create(
-        conversation=conversation,
-        role=Message.Role.USER,
-        content=content.strip(),
+        conversation = None
+        recent_messages = []
+    recent_messages.append({"role": Message.Role.USER, "content": content.strip()})
+    try:
+        generator = get_generator()
+    except GeneratorConfigurationError:
+        logger.exception("Chat generator configuration error")
+        return JsonResponse(
+            {
+                "error": "Text generation is temporarily unavailable.",
+                "code": "generator_configuration_error",
+            },
+            status=503,
+        )
+    outcome = answer_with_retrieval(
+        content.strip(), request.user, recent_messages, generator
     )
+    if outcome.status == "error":
+        return JsonResponse(
+            {
+                "error": "Document response temporarily unavailable.",
+                "code": outcome.error_code or "rag_unavailable",
+            },
+            status=503,
+        )
+    if outcome.status == "insufficient_context":
+        response_text = INSUFFICIENT_CONTEXT_MESSAGE
+        response_model = "rag-abstention"
+        response_backend = None
+    else:
+        response_text = outcome.response.text
+        response_model = outcome.response.model_name
+        response_backend = outcome.response.backend
 
-    recent_messages = _get_recent_messages(conversation)
-    response = get_generator().generate(messages=recent_messages, context=content.strip())
-
-    Message.objects.create(
-        conversation=conversation,
-        role=Message.Role.ASSISTANT,
-        content=response.text,
-    )
+    with transaction.atomic():
+        if conversation is None:
+            conversation = Conversation.objects.create(user=request.user)
+        Message.objects.create(
+            conversation=conversation,
+            role=Message.Role.USER,
+            content=content.strip(),
+        )
+        Message.objects.create(
+            conversation=conversation,
+            role=Message.Role.ASSISTANT,
+            content=response_text,
+        )
 
     return JsonResponse(
         {
             "conversation_id": conversation.id,
-            "response": response.text,
-            "model": response.model_name,
-            "backend": response.backend,
-            "sources": response.sources or [],
+            "response": response_text,
+            "model": response_model,
+            "backend": response_backend or "rag-abstention",
+            "sources": outcome.sources,
+            "rag": {
+                "status": outcome.status,
+                "retrieved_count": outcome.retrieved_count,
+                "coverage": getattr(outcome, "coverage", None),
+                "mode": getattr(outcome, "mode", None),
+                "truncated": bool(getattr(outcome, "truncated", False)),
+            },
         }
     )

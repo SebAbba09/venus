@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Gestion documentaire{% endblock %}
+{% block body_class %}vm-body vm-doc-body{% endblock %}
+
+{% block content %}
+<div class="vm-doc-shell">
+  <header class="vm-doc-header">
+    <div class="vm-doc-brand" aria-label="Venus M2">
+      <span class="vm-doc-brand-mark">V</span>
+      <div class="vm-doc-brand-copy">
+        <span class="vm-doc-brand-name">Venus M2</span>
+        <span class="vm-doc-brand-institution">Gestion documentaire</span>
+      </div>
+    </div>
+
+    <nav class="vm-doc-nav" aria-label="Navigation de gestion documentaire">
+      <a href="{% url 'knowledge:document-list' %}">Bibliothèque</a>
+      <a href="{% url 'chat:conversation' %}">Assistant</a>
+    </nav>
+
+    <form method="post" action="{% url 'users:logout' %}" class="vm-doc-logout-form">
+      {% csrf_token %}
+      <button type="submit" class="vm-doc-link-button">Déconnexion</button>
+    </form>
+  </header>
+
+  <main class="vm-doc-main">
+    {% if messages %}
+      <ul class="vm-doc-messages" role="status" aria-live="polite">
+        {% for message in messages %}
+          <li class="vm-doc-message vm-doc-message--{{ message.tags|default:'info' }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block page_content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

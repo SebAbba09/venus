@@ -44,13 +44,26 @@ class TokenCounter(Protocol[Token]):
 
 
 class WhitespaceTokenCounter:
-    """Deterministic local adapter used until a model tokenizer is selected."""
+    """Deterministic local adapter used until a model tokenizer is selected.
+
+    Tokens are the whitespace-separated words (same count as ``text.split()``,
+    so chunk boundaries are unchanged). A word that starts a new line carries a
+    leading newline so that lists and paragraphs survive detokenisation.
+    """
 
     def tokenize(self, text: str) -> Sequence[str]:
-        return text.split()
+        tokens = []
+        for line_number, line in enumerate(text.split('\n')):
+            words = line.split()
+            if not words:
+                continue
+            if line_number and tokens:
+                words[0] = '\n' + words[0]
+            tokens.extend(words)
+        return tokens
 
     def detokenize(self, tokens: Sequence[str]) -> str:
-        return ' '.join(tokens)
+        return ' '.join(tokens).replace(' \n', '\n').lstrip('\n')
 
 
 def normalize_text(text: str) -> str:

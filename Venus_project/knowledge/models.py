@@ -1,7 +1,11 @@
 import hashlib
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
+from django.contrib.auth.models import Group
+from django.db.models.functions import Length
+from django.db.models.lookups import Exact
+from pgvector.django import VectorField
 
 
 class Category(models.Model):
@@ -30,6 +34,8 @@ class Document(models.Model):
         STUDENT = 'student', 'Student'
         STAFF = 'staff', 'Staff'
         ADMIN = 'admin', 'Admin'
+        PRIVATE = 'private', 'Private'
+        GROUP = 'group', 'Group'
 
     title = models.CharField(max_length=250)
     description = models.TextField(blank=True, default='')
@@ -54,6 +60,18 @@ class Document(models.Model):
         null=True,
         blank=True,
         related_name='knowledge_documents_created',
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='knowledge_documents_owned',
+    )
+    allowed_groups = models.ManyToManyField(
+        Group,
+        blank=True,
+        related_name='knowledge_documents',
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -124,7 +142,56 @@ class DocumentVersion(models.Model):
         return digest.hexdigest()
 
 
+class DocumentAccessAudit(models.Model):
+    class Result(models.TextChoices):
+        ALLOWED = 'allowed', 'Allowed'
+        DENIED = 'denied', 'Denied'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='knowledge_access_events',
+    )
+    document = models.ForeignKey(
+        'knowledge.Document',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='access_events',
+    )
+    action = models.CharField(max_length=32)
+    result = models.CharField(max_length=10, choices=Result.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class DocumentChunkQuerySet(models.QuerySet):
+    protected_content_fields = {'content', 'content_sha256'}
+
+    def _reject_content_fields(self, fields):
+        if self.protected_content_fields.intersection(fields):
+            raise ValueError(
+                'DocumentChunk content and content_sha256 must be '
+                'updated through save().'
+            )
+
+    def update(self, **kwargs):
+        self._reject_content_fields(kwargs)
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        fields = tuple(fields)
+        self._reject_content_fields(fields)
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+
 class DocumentChunk(models.Model):
+    objects = DocumentChunkQuerySet.as_manager()
+
     document_version = models.ForeignKey(
         'knowledge.DocumentVersion',
         on_delete=models.CASCADE,
@@ -132,6 +199,7 @@ class DocumentChunk(models.Model):
     )
     chunk_index = models.PositiveIntegerField()
     content = models.TextField()
+    content_sha256 = models.CharField(max_length=64, editable=False)
     page_number = models.PositiveIntegerField(null=True, blank=True)
     section = models.CharField(max_length=200, blank=True, default='')
     metadata = models.JSONField(null=True, blank=True)
@@ -141,7 +209,87 @@ class DocumentChunk(models.Model):
         ordering = ['document_version', 'chunk_index']
         constraints = [
             models.UniqueConstraint(fields=['document_version', 'chunk_index'], name='unique_document_chunk_index'),
+            models.CheckConstraint(
+                condition=Exact(Length('content_sha256'), 64),
+                name='document_chunk_content_sha256_length_64',
+            ),
         ]
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            kwargs['update_fields'] = update_fields
+
+            if 'content' not in update_fields:
+                if 'content_sha256' in update_fields:
+                    raise ValueError(
+                        'content_sha256 is computed from content and cannot '
+                        'be updated without saving content.'
+                    )
+                return super().save(*args, **kwargs)
+
+        content_sha256 = hashlib.sha256(
+            self.content.encode('utf-8')
+        ).hexdigest()
+
+        if update_fields is not None:
+            update_fields.add('content_sha256')
+
+        using = kwargs.get('using') or self._state.db
+        with transaction.atomic(using=using):
+            if self.pk:
+                previous = (
+                    type(self)._base_manager.using(using)
+                    .select_for_update()
+                    .filter(pk=self.pk)
+                    .values('content', 'content_sha256')
+                    .first()
+                )
+                if previous is not None and (
+                    previous['content'] != self.content
+                    or previous['content_sha256'] != content_sha256
+                ):
+                    ChunkEmbedding.objects.using(using).filter(
+                        chunk_id=self.pk
+                    ).delete()
+
+            self.content_sha256 = content_sha256
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.document_version} chunk {self.chunk_index}"
+
+
+class ChunkEmbedding(models.Model):
+    chunk = models.ForeignKey(
+        'knowledge.DocumentChunk',
+        on_delete=models.CASCADE,
+        related_name='embeddings',
+    )
+    embedding_provider = models.CharField(max_length=64, blank=True)
+    embedding = VectorField(dimensions=1024)
+    model_name = models.CharField(max_length=255)
+    model_revision = models.CharField(max_length=128)
+    content_sha256 = models.CharField(max_length=64)
+    pipeline_version = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=(
+                    'chunk',
+                    'embedding_provider',
+                    'model_name',
+                    'model_revision',
+                    'content_sha256',
+                    'pipeline_version',
+                ),
+                name='uniq_chunk_embedding_source_with_provider',
+            ),
+            models.CheckConstraint(
+                condition=Exact(Length('content_sha256'), 64),
+                name='chunk_embedding_content_sha256_length_64',
+            ),
+        ]

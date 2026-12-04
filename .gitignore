@@ -64,3 +64,5 @@ git_status.txt
 # Venus M2 - données brutes du snapshot ESTM
 /Venus_project/experiments/embeddings/corpus/raw/
 /Venus_project/experiments/embeddings/corpus/clean/
+#cache huggingface potentiellement volumineux donc ne pas l'envoyer sur le repo git
+/.hf_cache/

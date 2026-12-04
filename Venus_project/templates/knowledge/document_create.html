@@ -1,0 +1,100 @@
+{% extends "knowledge/base.html" %}
+{% block title %}Nouveau document{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-panel-header vm-doc-panel-header--stack">
+    <div>
+      <p class="vm-doc-eyebrow">Administration</p>
+      <h1>Créer un document</h1>
+    </div>
+    <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary">Retour à la liste</a>
+  </div>
+
+  <p class="vm-doc-intro">
+    Le document est créé en statut <strong>brouillon</strong>.
+    Uploadez ensuite une version, puis publiez-le pour le rendre accessible aux utilisateurs.
+  </p>
+
+  <form method="post" novalidate class="vm-doc-form">
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+      <ul class="vm-doc-errorlist" role="alert">
+        {% for error in form.non_field_errors %}
+          <li>{{ error }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    <div class="vm-doc-form-grid">
+      <fieldset class="vm-doc-form-section">
+        <legend>Informations du document</legend>
+
+        <div class="vm-doc-form-group">
+          <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.title.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+
+        <div class="vm-doc-form-group">
+          <label for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+          {{ form.description }}
+          {% if form.description.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.description.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+
+        <div class="vm-doc-form-group">
+          <label for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+          {{ form.category }}
+          {% if form.category.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.category.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </fieldset>
+
+      <fieldset class="vm-doc-form-section">
+        <legend>Visibilité et autorisations</legend>
+
+        <div class="vm-doc-form-group">
+          <label for="{{ form.access_level.id_for_label }}">{{ form.access_level.label }}</label>
+          {{ form.access_level }}
+          <p class="vm-doc-help-text">
+            student = Étudiant et Personnel · staff = Personnel uniquement · admin = Administrateurs documentaires ·
+            private = Propriétaire uniquement · group = Groupes explicitement listés ci-dessous.
+          </p>
+          {% if form.access_level.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.access_level.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+
+        <div class="vm-doc-form-group">
+          <label for="{{ form.owner.id_for_label }}">{{ form.owner.label }}</label>
+          {{ form.owner }}
+          <p class="vm-doc-help-text"><strong>Obligatoire</strong> si le niveau d'accès est « private ». Ignoré pour les autres portées.</p>
+          {% if form.owner.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.owner.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+
+        <div class="vm-doc-form-group">
+          <label>{{ form.allowed_groups.label }}</label>
+          {{ form.allowed_groups }}
+          <p class="vm-doc-help-text"><strong>Obligatoire</strong> si le niveau d'accès est « group ». Ignoré pour les autres portées.</p>
+          {% if form.allowed_groups.errors %}
+            <ul class="vm-doc-field-errors" role="alert">{% for e in form.allowed_groups.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="vm-doc-form-actions">
+      <button type="submit" class="vm-doc-button vm-doc-button--primary">Créer le document</button>
+      <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary">Annuler</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

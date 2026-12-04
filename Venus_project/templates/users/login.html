@@ -1,13 +1,95 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>Connexion Venus M2</title></head>
-<body>
-  <h1>Connexion</h1>
-  <form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Se connecter</button>
-  </form>
-  <a href="{% url 'users:register' %}">Créer un compte</a>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}Connexion — Venus M2 | ESTM{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  <section class="vm-auth-editorial" aria-labelledby="vm-auth-editorial-title">
+    <a class="vm-auth-brand" href="https://www.estm.sn/">
+      <span class="vm-auth-brand-estm">ESTM</span>
+      <span class="vm-auth-brand-product">Venus M2 · Assistant documentaire</span>
+    </a>
+
+    <div class="vm-auth-message">
+      <p class="vm-auth-eyebrow">École supérieure de technologie et de management</p>
+      <h1 class="vm-auth-heading" id="vm-auth-editorial-title">Le savoir de l’institution, à portée de question.</h1>
+      <span class="vm-auth-accent" aria-hidden="true"></span>
+      <p class="vm-auth-description">
+        Venus M2 accompagne les étudiants et les équipes de l’ESTM dans l’accès aux ressources et aux informations de l’établissement.
+      </p>
+    </div>
+
+    <div class="vm-auth-editorial-footer">
+      <span class="vm-auth-footer-mark" aria-hidden="true"></span>
+      <span>Un espace numérique au service de la communauté ESTM</span>
+    </div>
+  </section>
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      <p class="vm-auth-form-eyebrow">Espace Venus M2</p>
+      <h2 class="vm-auth-title" id="vm-auth-title">Ravi de vous retrouver.</h2>
+      <p class="vm-auth-intro">Connectez-vous avec les identifiants de votre compte institutionnel.</p>
+
+      {% if messages %}
+        <ul class="vm-auth-messages" role="status" aria-live="polite">
+          {% for message in messages %}
+            <li class="vm-auth-message--{{ message.tags|default:'info' }}">{{ message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      <form class="vm-auth-form" method="post">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="vm-auth-nonfield-errors" role="alert">
+            {{ form.non_field_errors }}
+          </div>
+        {% endif %}
+
+        {% for hidden in form.hidden_fields %}
+          {{ hidden }}
+          {% if hidden.errors %}
+            <div class="vm-auth-hidden-errors" role="alert">{{ hidden.errors }}</div>
+          {% endif %}
+        {% endfor %}
+
+        {% for field in form.visible_fields %}
+          <div class="vm-auth-field{% if field.errors %} vm-auth-field--invalid{% endif %}">
+            <label class="vm-auth-label" for="{{ field.id_for_label }}">
+              {% if field.name == "username" %}Identifiant
+              {% elif field.name == "password" %}Mot de passe
+              {% else %}{{ field.label }}{% endif %}
+            </label>
+            <div class="vm-auth-control">{{ field }}</div>
+            {% if field.help_text %}
+              <p class="vm-auth-help">{{ field.help_text }}</p>
+            {% endif %}
+            {% if field.errors %}
+              <ul class="vm-auth-errors" id="{{ field.auto_id }}_error" role="alert">
+                {% for error in field.errors %}
+                  <li>{{ error }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </div>
+        {% endfor %}
+
+        <button class="vm-auth-submit" type="submit">Se connecter</button>
+      </form>
+
+      <div class="vm-auth-support">
+        <p class="vm-auth-support-note">
+          Les comptes Venus M2 sont créés par l’administration de l’ESTM. Pour rejoindre l’établissement, consultez la procédure de préinscription.
+        </p>
+        <nav class="vm-auth-links" aria-label="Liens institutionnels">
+          <a href="https://candidat.estm.sn/">Préinscription à l’ESTM</a>
+          <a href="https://www.estm.sn/">Site officiel de l’ESTM</a>
+        </nav>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}

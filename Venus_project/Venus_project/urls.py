@@ -6,5 +6,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('users/', include('users.urls')),
     path('chat/', include('chat.urls')),
+    path('knowledge/', include('knowledge.urls')),
     path('', RedirectView.as_view(pattern_name='users:login', permanent=False)),
 ]

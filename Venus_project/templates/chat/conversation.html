@@ -1,45 +1,127 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>Venus M2</title></head>
-<body>
-  <main>
-    <h1>Venus M2</h1>
-    <p>Assistant conversationnel - baseline avant intégration RAG.</p>
-    <section id="messages" aria-live="polite"></section>
-    <form id="chat-form">
-      {% csrf_token %}
-      <label for="message">Votre question</label>
-      <input id="message" name="message" required autocomplete="off">
-      <button type="submit">Envoyer</button>
-    </form>
-    <form method="post" action="{% url 'users:logout' %}">
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Conversation — Venus M2 — ESTM{% endblock %}
+{% block body_class %}vm-body vm-chat-body{% endblock %}
+
+{% block content %}
+<div
+  class="vm-chat-shell"
+  id="chat-app"
+  data-message-url="{% url 'chat:message' %}"
+  data-document-download-url="{% url 'knowledge:document-download' 0 %}"
+  data-login-url="{% url 'users:login' %}"
+  data-generation-disabled="{% if generation_disabled %}true{% else %}false{% endif %}"
+>
+  <aside class="vm-chat-sidebar" aria-label="Navigation de Venus M2">
+    <a class="vm-chat-brand" href="{% url 'chat:conversation' %}" aria-label="Venus M2, accueil de la conversation">
+      <span class="vm-chat-brand-mark" aria-hidden="true">V</span>
+      <span class="vm-chat-brand-copy">
+        <span class="vm-chat-brand-name">Venus M2</span>
+        <span class="vm-chat-brand-institution">ESTM · espace documentaire</span>
+      </span>
+    </a>
+
+    <nav class="vm-chat-navigation" aria-label="Navigation principale">
+      <a class="vm-chat-nav-link" href="{% url 'chat:conversation' %}" aria-current="page">
+        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
+        <span>Conversation</span>
+      </a>
+    </nav>
+
+    <div class="vm-chat-sidebar-note">
+      <span class="vm-chat-note-mark" aria-hidden="true"></span>
+      <p>Les documents consultés restent soumis aux droits d’accès de votre compte.</p>
+    </div>
+
+    <form class="vm-chat-logout" method="post" action="{% url 'users:logout' %}">
       {% csrf_token %}
       <button type="submit">Déconnexion</button>
     </form>
-  </main>
-  <script>
-    const form = document.getElementById("chat-form");
-    const input = document.getElementById("message");
-    const messages = document.getElementById("messages");
-    const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]").value;
+  </aside>
 
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const content = input.value.trim();
-      if (!content) return;
-      const response = await fetch("{% url 'chat:message' %}", {
-        method: "POST",
-        headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken},
-        body: JSON.stringify({message: content})
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        messages.textContent = data.error || "Une erreur est survenue.";
-        return;
-      }
-      messages.textContent = data.response;
-      input.value = "";
-    });
-  </script>
-</body>
-</html>
+  <main class="vm-chat-main">
+    <header class="vm-chat-topbar">
+      <div class="vm-chat-topbar-copy">
+        <p class="vm-chat-kicker">ESTM <span aria-hidden="true">/</span> ASSISTANT DOCUMENTAIRE</p>
+        <h1>Votre espace de conversation</h1>
+      </div>
+      <button class="vm-chat-new-button" id="new-conversation" type="button">
+        <span aria-hidden="true">＋</span>
+        <span>Nouvelle conversation</span>
+      </button>
+    </header>
+
+    {% if generation_disabled %}
+    <p class="vm-chat-session-note vm-chat-demo-banner" role="note">
+      <strong>Mode démonstration :</strong> la génération de réponses est désactivée sur ce serveur.
+      Venus M2 recherche les passages documentaires autorisés et les affiche comme sources, sans rédiger de réponse.
+    </p>
+    {% endif %}
+
+    <section class="vm-chat-workspace" aria-label="Conversation avec Venus M2">
+      <div
+        class="vm-chat-stream"
+        id="conversation-stream"
+        role="log"
+        aria-label="Échanges de la session en cours"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-atomic="false"
+      >
+        <div class="vm-chat-welcome" id="welcome-screen">
+          <div class="vm-chat-welcome-mark" aria-hidden="true">V</div>
+          <p class="vm-chat-welcome-eyebrow">VENUS M2 · ESTM</p>
+          <h2>Une question sur vos documents&nbsp;?</h2>
+          <p class="vm-chat-welcome-copy">
+            Posez votre question en langage naturel. Les réponses s’appuient sur les passages accessibles à votre compte.
+          </p>
+          <div class="vm-chat-suggestions" aria-label="Suggestions de questions">
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels éléments des documents répondent à ma question ?">
+              <span aria-hidden="true">↗</span>
+              <span>Explorer une question dans les documents</span>
+            </button>
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Peux-tu résumer les informations pertinentes sur ce sujet ?">
+              <span aria-hidden="true">↗</span>
+              <span>Demander une synthèse sourcée</span>
+            </button>
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels documents accessibles peuvent m’aider sur ce sujet ?">
+              <span aria-hidden="true">↗</span>
+              <span>Repérer des documents utiles</span>
+            </button>
+          </div>
+          <p class="vm-chat-session-note">Seuls les échanges de cette page sont affichés. L’historique n’est pas rechargé après actualisation.</p>
+        </div>
+      </div>
+
+      <div class="vm-chat-composer-wrap">
+        <p class="vm-chat-status" id="chat-status" role="status" aria-live="polite"></p>
+        <form class="vm-chat-composer" id="chat-form" method="post">
+          {% csrf_token %}
+          <label class="vm-chat-sr-only" for="message">Votre question</label>
+          <textarea
+            id="message"
+            name="message"
+            rows="1"
+            required
+            placeholder="Écrivez votre question…"
+            autocomplete="off"
+            aria-describedby="composer-help"
+          ></textarea>
+          <button class="vm-chat-send" id="send-message" type="submit" aria-label="Envoyer la question">
+            <span>Envoyer</span>
+            <span aria-hidden="true">↑</span>
+          </button>
+        </form>
+        <p class="vm-chat-composer-help" id="composer-help">
+          Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne
+        </p>
+      </div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/venus-chat.js' %}" defer></script>
+{% endblock %}
