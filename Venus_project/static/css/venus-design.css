@@ -31,13 +31,14 @@
   text-rendering: optimizeLegibility;
 }
 
-.vm-body a {
+/* Link buttons (.vm-doc-button) keep the colours of their variant. */
+.vm-body a:not(.vm-doc-button) {
   color: var(--vm-color-blue);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
 }
 
-.vm-body a:hover {
+.vm-body a:not(.vm-doc-button):hover {
   color: var(--vm-color-green-ink);
 }
 
@@ -1445,6 +1446,12 @@
   margin-top: 1.4rem;
 }
 
+/* Grid items may shrink below their content: wide tables then scroll inside
+   .vm-doc-table-wrap instead of widening the whole page on small screens. */
+.vm-doc-main > * {
+  min-width: 0;
+}
+
 .vm-doc-panel {
   padding: clamp(1.1rem, 2vw, 1.75rem);
   border: 1px solid var(--vm-color-border);
@@ -1682,6 +1689,8 @@
   color: var(--vm-color-night);
   font-size: 0.82rem;
   line-height: 1.5;
+  /* Long file names (no spaces) wrap instead of covering the next column. */
+  overflow-wrap: anywhere;
 }
 
 .vm-doc-actions {
@@ -1924,4 +1933,130 @@
   .vm-doc-link-button {
     width: 100%;
   }
+}
+
+/* ------------------------------------------------------------------
+   Informations de l'école : règlement, décisions, vie étudiante
+   ------------------------------------------------------------------ */
+.vm-info-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+}
+
+.vm-info-card {
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--vm-color-border);
+  border-radius: 0.9rem;
+  background: var(--vm-color-white);
+}
+
+.vm-info-card--annule {
+  border-style: dashed;
+  background: #fbf6f7;
+}
+
+.vm-info-card h3 {
+  margin: 0;
+  color: var(--vm-color-night);
+  font-size: 1.02rem;
+  line-height: 1.35;
+}
+
+.vm-info-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.vm-info-facts {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  color: var(--vm-color-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.vm-info-facts strong {
+  color: var(--vm-color-night);
+  font-weight: 600;
+}
+
+.vm-info-text {
+  margin: 0;
+  color: var(--vm-color-night);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.vm-info-status {
+  font-weight: 700;
+}
+
+.vm-info-status--annule {
+  color: var(--vm-color-error);
+}
+
+.vm-info-status--reporte {
+  color: #8a5a00;
+}
+
+.vm-info-section-title {
+  margin: 1.6rem 0 0.8rem;
+  color: var(--vm-color-blue);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vm-info-article {
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--vm-color-border);
+  scroll-margin-top: 1rem;
+}
+
+.vm-info-article h3 {
+  margin: 0 0 0.4rem;
+  color: var(--vm-color-night);
+  font-size: 0.98rem;
+}
+
+.vm-info-notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--vm-color-blue);
+  border-radius: 0.4rem;
+  background: #edf4fb;
+  color: var(--vm-color-night);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+/* Checkboxes keep their native size inside forms (the generic input rule
+   would stretch them into a full-width empty box). */
+.vm-doc-form input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--vm-color-blue);
+}
+
+.vm-doc-form-group--checkbox label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+/* The decision and event lists have seven columns: on small screens they
+   keep readable columns and scroll inside .vm-doc-table-wrap. */
+.vm-info-table {
+  min-width: 860px;
 }

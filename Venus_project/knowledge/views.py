@@ -126,9 +126,19 @@ class DocumentCreateForm(forms.ModelForm):
         self.fields['owner'].queryset = User.objects.order_by('username')
         self.fields['owner'].required = False
         # Only show business groups (not internal Django groups)
-        from .access import DOCUMENT_ADMIN_GROUP, STAFF_GROUP, STUDENT_GROUP
+        from .access import (
+            COMMUNICATION_GROUP,
+            DIRECTION_GROUP,
+            DOCUMENT_ADMIN_GROUP,
+            STAFF_GROUP,
+            STUDENT_GROUP,
+            TEACHER_GROUP,
+        )
         self.fields['allowed_groups'].queryset = Group.objects.filter(
-            name__in=(STUDENT_GROUP, STAFF_GROUP, DOCUMENT_ADMIN_GROUP)
+            name__in=(
+                STUDENT_GROUP, STAFF_GROUP, TEACHER_GROUP,
+                DOCUMENT_ADMIN_GROUP, DIRECTION_GROUP, COMMUNICATION_GROUP,
+            )
         ).order_by('name')
         self.fields['allowed_groups'].required = False
 
@@ -319,6 +329,8 @@ def document_list(request):
             'current_version': shown_version,
             'masked': masked,
             'display_title': document_label_for(request.user, doc),
+            # Règlement, decisions and events: no manual action is offered.
+            'managed': doc.is_managed,
         }
         (masked_list if masked else doc_list).append(entry)
     doc_list.extend(sorted(masked_list, key=lambda item: item['document'].pk))
@@ -345,6 +357,10 @@ def document_create(request):
         if form.is_valid():
             document = form.save(commit=False)
             document.status = Document.Status.DRAFT
+            # Refocusing: a document created by hand is an archive, never part
+            # of the assistant's corpus (règlement loaded from the corpus,
+            # decisions and events published from their dedicated pages).
+            document.nature = Document.Nature.HORS_PERIMETRE
             document.created_by = request.user
             document.save()
             form.save_m2m()
@@ -378,6 +394,23 @@ def document_upload(request, document_id):
     document = get_object_or_404(Document, pk=document_id)
     masked = is_foreign_private(request.user, document)
     label = document_label_for(request.user, document)
+
+    if document.is_managed:
+        # Decision and event documents are generated from their record
+        # (direction.services); the règlement intérieur is loaded once from
+        # the corpus and never modified.  A manual upload would contradict them.
+        record_document_event(
+            request.user,
+            document,
+            action='upload_refused_managed',
+            result=DocumentAccessAudit.Result.DENIED,
+        )
+        messages.error(
+            request,
+            f'« {label} » est géré par l’application (règlement intérieur, '
+            'décision ou événement) : aucun fichier ne peut y être téléversé.',
+        )
+        return redirect('knowledge:document-list')
 
     if request.method == 'POST':
         form = DocumentVersionUploadForm(request.POST, request.FILES)

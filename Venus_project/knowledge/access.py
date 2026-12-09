@@ -2,12 +2,28 @@ import logging
 
 from django.db.models import OuterRef, Q, QuerySet, Subquery
 
-from .models import Document, DocumentAccessAudit, DocumentChunk, DocumentVersion
+from .models import (
+    IN_SCOPE_NATURES,
+    Document,
+    DocumentAccessAudit,
+    DocumentChunk,
+    DocumentVersion,
+)
 
 
 STUDENT_GROUP = 'Étudiant'
 STAFF_GROUP = 'Personnel'
 DOCUMENT_ADMIN_GROUP = 'Administrateur documentaire'
+# Recentrage « Direction des études » (users migration 0004).
+TEACHER_GROUP = 'Enseignant'
+DIRECTION_GROUP = 'Direction des études'
+COMMUNICATION_GROUP = 'Communication'
+
+# Readers of documents of level ``staff``: staff, teachers and the two
+# publishing roles (they must be able to check what they published).
+STAFF_LEVEL_GROUPS = (STAFF_GROUP, TEACHER_GROUP, DIRECTION_GROUP, COMMUNICATION_GROUP)
+# Readers of documents of level ``student``: students and every staff reader.
+STUDENT_LEVEL_GROUPS = (STUDENT_GROUP,) + STAFF_LEVEL_GROUPS
 
 audit_logger = logging.getLogger('knowledge.audit')
 
@@ -16,10 +32,43 @@ def _is_authenticated(user):
     return bool(user and user.is_authenticated)
 
 
-def is_document_administrator(user):
+def _in_group(user, *names):
     if not _is_authenticated(user):
         return False
-    return user.groups.filter(name=DOCUMENT_ADMIN_GROUP).exists()
+    return user.groups.filter(name__in=names).exists()
+
+
+def is_document_administrator(user):
+    return _in_group(user, DOCUMENT_ADMIN_GROUP)
+
+
+def is_direction_des_etudes(user):
+    return _in_group(user, DIRECTION_GROUP)
+
+
+def is_communication(user):
+    return _in_group(user, COMMUNICATION_GROUP)
+
+
+def can_manage_decisions(user):
+    """Administrative decisions are published by the Direction des études only."""
+    return is_direction_des_etudes(user)
+
+
+def can_manage_events(user):
+    """Student-life events (outings, parties, clubs, tournaments...) are
+    published by the Communication role only.  Academic dates (exam sessions,
+    defences) are administrative decisions of the Direction des études."""
+    return is_communication(user)
+
+
+def can_manage_synchronised(user, document):
+    """Who may change the status of a document generated from a record."""
+    if document.nature == Document.Nature.DECISION:
+        return can_manage_decisions(user)
+    if document.nature == Document.Nature.EVENEMENT:
+        return can_manage_events(user)
+    return False
 
 
 def is_foreign_private(user, document):
@@ -74,11 +123,15 @@ def can_view_document(user, document):
         return True
     if document.status != Document.Status.ACTIVE:
         return False
+    # Documents outside the Direction des études scope are kept for archive
+    # only: ordinary users never read them.
+    if document.nature not in IN_SCOPE_NATURES:
+        return False
 
     if document.access_level == Document.AccessLevel.STUDENT:
-        return user.groups.filter(name__in=(STUDENT_GROUP, STAFF_GROUP)).exists()
+        return user.groups.filter(name__in=STUDENT_LEVEL_GROUPS).exists()
     if document.access_level == Document.AccessLevel.STAFF:
-        return user.groups.filter(name=STAFF_GROUP).exists()
+        return user.groups.filter(name__in=STAFF_LEVEL_GROUPS).exists()
     if document.access_level == Document.AccessLevel.ADMIN:
         return False
     if document.access_level == Document.AccessLevel.PRIVATE:
@@ -89,7 +142,12 @@ def can_view_document(user, document):
 
 
 def visible_documents_for_user(user) -> QuerySet:
-    documents = Document.objects.filter(status=Document.Status.ACTIVE)
+    # Only active documents of the Direction des études scope (règlement,
+    # décisions, événements) are ever visible to the assistant's readers.
+    documents = Document.objects.filter(
+        status=Document.Status.ACTIVE,
+        nature__in=IN_SCOPE_NATURES,
+    )
     if not _is_authenticated(user):
         return documents.none()
     if is_document_administrator(user):
@@ -97,12 +155,11 @@ def visible_documents_for_user(user) -> QuerySet:
         return documents.exclude(foreign_private_q(user))
 
     user_groups = user.groups.all()
-    group_names = user.groups.values_list('name', flat=True)
     visibility = Q(access_level=Document.AccessLevel.PRIVATE, owner=user)
 
-    if user.groups.filter(name__in=(STUDENT_GROUP, STAFF_GROUP)).exists():
+    if user.groups.filter(name__in=STUDENT_LEVEL_GROUPS).exists():
         visibility |= Q(access_level=Document.AccessLevel.STUDENT)
-    if user.groups.filter(name=STAFF_GROUP).exists():
+    if user.groups.filter(name__in=STAFF_LEVEL_GROUPS).exists():
         visibility |= Q(access_level=Document.AccessLevel.STAFF)
     if user_groups.exists():
         visibility |= Q(
@@ -151,7 +208,8 @@ def authorized_chunks_for_retrieval(user, embedding_space=None) -> QuerySet:
     # non-administrators; the explicit active filter below makes this
     # invariant unconditional regardless of future ACL changes.
     visible_active_docs = visible_documents_for_user(user).filter(
-        status=Document.Status.ACTIVE
+        status=Document.Status.ACTIVE,
+        nature__in=IN_SCOPE_NATURES,
     )
 
     # Step 2 – for each authorised document, identify its current version pk

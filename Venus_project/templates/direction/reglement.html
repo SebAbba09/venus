@@ -1,0 +1,41 @@
+{% extends "direction/base.html" %}
+{% block title %}Règlement intérieur{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Texte de référence</p>
+      <h1>Règlement intérieur</h1>
+    </div>
+    {% if reglement %}
+      <a href="{% url 'knowledge:document-download' reglement.document_id %}" class="vm-doc-button vm-doc-button--primary">Télécharger le fichier Word</a>
+    {% endif %}
+  </div>
+  {% if reglement %}
+    <p class="vm-info-notice">
+      {{ reglement.document.title }}. Texte chargé depuis le corpus de l’école et non modifiable dans l’application.
+      {% if 'projet' in reglement.intitule_version %}Il s’agit d’une version de travail : elle ne vaut pas confirmation des règles en vigueur.{% endif %}
+    </p>
+  {% endif %}
+</section>
+
+{% if reglement %}
+  {% for section in sections %}
+    <section class="vm-doc-panel">
+      <h2 class="vm-info-section-title">{{ section.titre }}</h2>
+      {% for article in section.articles %}
+        <article class="vm-info-article" id="article-{{ article.numero }}">
+          <h3>Article {{ article.numero }} : {{ article.titre }}</h3>
+          <p class="vm-info-text">{{ article.texte }}</p>
+        </article>
+      {% endfor %}
+    </section>
+  {% endfor %}
+  {% if reglement.visa %}<p class="vm-doc-help-text">{{ reglement.visa }}</p>{% endif %}
+{% else %}
+  <section class="vm-doc-panel vm-doc-panel--empty">
+    <p>Le règlement intérieur n’est pas encore chargé ou n’est pas accessible à votre compte.</p>
+  </section>
+{% endif %}
+{% endblock %}

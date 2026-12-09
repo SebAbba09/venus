@@ -1,0 +1,82 @@
+{% extends "direction/base.html" %}
+{% load direction_fr %}
+{% block title %}Décisions administratives{% endblock %}
+{% block espace %}Direction des études{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Direction des études</p>
+      <h1>Décisions administratives</h1>
+    </div>
+    <a href="{% url 'direction:decision-creer' %}" class="vm-doc-button vm-doc-button--primary">Nouvelle décision</a>
+  </div>
+  <p class="vm-doc-intro">
+    Une décision publiée est en vigueur : elle apparaît dans les informations de
+    l’école et l’assistant peut la citer après l’indexation. Une décision abrogée
+    disparaît des réponses de l’assistant. Aucune décision ne doit désigner une
+    personne (pas de sanction individuelle, de nom ni de coordonnées).
+  </p>
+</section>
+
+{% if decisions %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-table-wrap">
+    <table class="vm-doc-table vm-info-table" aria-label="Décisions administratives">
+      <thead>
+        <tr>
+          <th scope="col">Référence</th>
+          <th scope="col">Titre</th>
+          <th scope="col">Type</th>
+          <th scope="col">Date</th>
+          <th scope="col">Diffusion</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in decisions %}
+        <tr>
+          <td data-label="Référence"><strong>{{ d.reference }}</strong></td>
+          <td data-label="Titre">
+            <div class="vm-doc-title-block">
+              <strong>{{ d.titre }}</strong>
+              {% if d.article_reglement %}<span>Article {{ d.article_reglement.numero }} du règlement</span>{% endif %}
+            </div>
+          </td>
+          <td data-label="Type">{{ d.get_type_decision_display }}</td>
+          <td data-label="Date">{{ d.date_decision|date_fr }}</td>
+          <td data-label="Diffusion">{{ d.get_niveau_acces_display }}</td>
+          <td data-label="Statut">
+            <span class="vm-doc-badge vm-doc-badge--{% if d.statut == 'en_vigueur' %}active{% elif d.statut == 'abrogee' %}archived{% else %}draft{% endif %}">{{ d.get_statut_display }}</span>
+          </td>
+          <td data-label="Actions">
+            <div class="vm-doc-actions">
+              {% if d.statut != 'abrogee' %}
+                <a href="{% url 'direction:decision-modifier' d.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Modifier</a>
+              {% endif %}
+              {% if d.statut == 'brouillon' %}
+                <form method="post" action="{% url 'direction:decision-publier' d.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-doc-button vm-doc-button--success vm-doc-button--small" data-confirm-message="Publier la décision {{ d.reference }} ? Elle sera en vigueur." onclick="return confirm(this.dataset.confirmMessage);">Publier</button>
+                </form>
+              {% endif %}
+              {% if d.statut == 'en_vigueur' %}
+                <form method="post" action="{% url 'direction:decision-abroger' d.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-doc-button vm-doc-button--danger vm-doc-button--small" data-confirm-message="Abroger la décision {{ d.reference }} ? Cette action est définitive." onclick="return confirm(this.dataset.confirmMessage);">Abroger</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="vm-doc-panel vm-doc-panel--empty"><p>Aucune décision pour le moment.</p></section>
+{% endif %}
+{% endblock %}

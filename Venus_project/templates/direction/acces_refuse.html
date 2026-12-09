@@ -1,0 +1,21 @@
+{% extends "direction/base.html" %}
+{% block title %}Accès réservé{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Accès réservé</p>
+      <h1>Cette page est réservée : {{ libelle }}</h1>
+    </div>
+  </div>
+  <p class="vm-doc-intro">
+    Votre compte peut consulter les informations de l’école et le règlement
+    intérieur, mais pas publier dans cet espace. Si vous pensez devoir y
+    accéder, adressez-vous à l’administrateur de l’application.
+  </p>
+  <div class="vm-doc-actions">
+    <a href="{% url 'direction:informations' %}" class="vm-doc-button vm-doc-button--primary">Retour aux informations de l’école</a>
+  </div>
+</section>
+{% endblock %}

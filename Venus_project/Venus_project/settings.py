@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     'users',
     'chat',
     'knowledge',
+    'direction',
 ]
 
 AUTH_USER_MODEL = 'users.User'
@@ -117,6 +118,7 @@ TEMPLATES = [
                 'django.template.context_processors.csrf',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'direction.context_processors.roles',
             ],
         },
     },

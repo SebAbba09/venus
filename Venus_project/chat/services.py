@@ -147,6 +147,9 @@ _REFUSAL_OPENING = re.compile(
     r"|le contexte(?: \w+){0,2} ne (?:contient|permet|mentionne|fournit)"
     r"|aucune information"
     r"|il n['’]y a (?:pas|aucune)"
+    # Rule (5) of the grounded prompt puts this phrase after a partial answer; at the
+    # very start it means that no part of the question was answered.
+    r"|non couvert par les documents"
     r")",
     re.IGNORECASE,
 )

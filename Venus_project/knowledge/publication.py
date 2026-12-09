@@ -17,13 +17,24 @@ closure review; this module introduces no new business restriction:
 
 Readiness for retrieval (ingestion, indexing) is NOT checked here: this is a
 documented limit of the prototype.
+
+Documents generated from the records of the ``direction`` application
+(natures DECISION and EVENEMENT) change status only through that
+application (``synchronised=True``), by the role that owns the record:
+Direction des études for decisions, Communication for student-life events.
+Any other path (web interface, Django admin) is refused with
+the code ``synchronised`` so that a document never contradicts its record.
 """
 from dataclasses import dataclass
 
 from django.db import transaction
 
-from .access import can_change_document_status, record_document_event
-from .models import Document, DocumentAccessAudit
+from .access import (
+    can_change_document_status,
+    can_manage_synchronised,
+    record_document_event,
+)
+from .models import SYNCHRONISED_NATURES, Document, DocumentAccessAudit
 
 
 ACTION_FOR_STATUS = {
@@ -42,6 +53,19 @@ REFUSALS = {
         'publish_refused_no_version',
         'aucune version de fichier n’existe. '
         'Uploadez un fichier avant de publier.',
+    ),
+    'synchronised': (
+        'status_refused_synchronised',
+        'ce document est géré depuis les décisions (Direction des études) '
+        'ou les événements de la vie étudiante (Communication).',
+    ),
+    'forbidden_record': (
+        'status_refused_forbidden',
+        'action réservée au rôle qui publie cette décision ou cet événement.',
+    ),
+    'reglement': (
+        'status_refused_reglement',
+        'le règlement intérieur chargé depuis le corpus ne peut pas être modifié.',
     ),
 }
 
@@ -67,11 +91,23 @@ def _refuse(user, document, code):
     return LifecycleResult(False, code, message)
 
 
-def change_document_status(user, document, target):
-    """Apply one status change under the rules above."""
+def change_document_status(user, document, target, *, synchronised=False):
+    """Apply one status change under the rules above.
+
+    ``synchronised`` is passed only by ``direction.services`` when it keeps
+    the document of a decision or an event in step with its record.
+    """
     if target not in ACTION_FOR_STATUS:
         raise ValueError(f'Unsupported target status: {target!r}')
-    if not can_change_document_status(user, document):
+    if document.is_loaded_reglement:
+        # Loaded once from the corpus, active for good (direction.reglement).
+        return _refuse(user, document, 'reglement')
+    if document.nature in SYNCHRONISED_NATURES:
+        if not synchronised:
+            return _refuse(user, document, 'synchronised')
+        if not can_manage_synchronised(user, document):
+            return _refuse(user, document, 'forbidden_record')
+    elif not can_change_document_status(user, document):
         return _refuse(user, document, 'forbidden')
 
     with transaction.atomic():

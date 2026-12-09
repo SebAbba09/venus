@@ -271,7 +271,11 @@ class PrivateDocumentHttpTests(_PrivacyFixtures):
 
     def test_s13_private_document_for_third_party_has_a_complete_path(self):
         """D-S2 not retained: creation for a third party stays allowed, and
-        the masked upload lets the document be fed and published."""
+        the masked upload lets the document be fed and published.
+
+        Since the Direction des études refocus (2026-12-07), a document
+        created from the web form is an out-of-scope archive: published, but
+        never readable by ordinary users, its owner included."""
         self.client.force_login(self.doc_admin)
         self.client.post(reverse('knowledge:document-create'), {
             'title': 'DEMO - private for other', 'description': '',
@@ -287,8 +291,9 @@ class PrivateDocumentHttpTests(_PrivacyFixtures):
         self.client.post(reverse('knowledge:document-publish', args=[created.pk]))
         created.refresh_from_db()
         self.assertEqual(created.status, Document.Status.ACTIVE)
+        self.assertEqual(created.nature, Document.Nature.HORS_PERIMETRE)
         self.assertFalse(can_view_document(self.doc_admin, created))
-        self.assertTrue(can_view_document(self.owner, created))
+        self.assertFalse(can_view_document(self.owner, created))
 
 
 class PrivateDocumentDjangoAdminTests(_PrivacyFixtures):

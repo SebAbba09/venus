@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin, messages
 
 from .access import (
@@ -104,13 +105,13 @@ def _validate_document_scope(form, cleaned):
 @admin.register(Document)
 class DocumentAdmin(DocumentAdminPermissionsMixin, admin.ModelAdmin):
     document_prefix = ''
-    list_display = ('title', 'category', 'status', 'access_level', 'owner', 'created_at')
+    list_display = ('title', 'nature', 'category', 'status', 'access_level', 'owner', 'created_at')
     search_fields = ('title', 'description')
     # S-15: the category filter only offers categories of documents present in
     # the ACL-filtered queryset (a category used only by another user's
     # private document is never listed).  CategoryAdmin keeps the global
     # taxonomy: category names must stay generic and never nominative.
-    list_filter = ('status', 'access_level', ('category', admin.RelatedOnlyFieldListFilter))
+    list_filter = ('nature', 'status', 'access_level', ('category', admin.RelatedOnlyFieldListFilter))
     ordering = ('title',)
     filter_horizontal = ('allowed_groups',)
     # The status is never editable in a form: it changes only through the
@@ -118,10 +119,44 @@ class DocumentAdmin(DocumentAdminPermissionsMixin, admin.ModelAdmin):
     readonly_fields = ('status',)
     actions = ('publish_documents', 'deactivate_documents', 'archive_documents')
 
+    def has_change_permission(self, request, obj=None):
+        # Decision and event documents are generated from their record
+        # (direction app): read-only here, never edited by hand.
+        if obj is not None and obj.is_managed:
+            return False
+        return super().has_change_permission(request, obj)
+
     def get_form(self, request, obj=None, change=False, **kwargs):
         form_class = super().get_form(request, obj, change=change, **kwargs)
 
         class ScopedDocumentForm(form_class):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                field = self.fields.get('nature')
+                if field is not None:
+                    # A document created by hand is an archive out of the
+                    # assistant's scope: the règlement is loaded from the
+                    # corpus, decisions and events come from their records.
+                    # An omitted value keeps the current nature.
+                    field.required = False
+                    field.choices = [
+                        (Document.Nature.HORS_PERIMETRE,
+                         Document.Nature.HORS_PERIMETRE.label),
+                    ]
+
+            def clean_nature(self):
+                value = self.cleaned_data.get('nature')
+                if not value:
+                    if self.instance.pk:
+                        return self.instance.nature
+                    return Document.Nature.HORS_PERIMETRE
+                if value != Document.Nature.HORS_PERIMETRE:
+                    raise forms.ValidationError(
+                        'Le règlement intérieur se charge depuis le corpus ; les '
+                        'décisions et les événements se saisissent dans leurs pages dédiées.'
+                    )
+                return value
+
             def clean(self):
                 cleaned = super().clean()
                 _validate_document_scope(self, cleaned)

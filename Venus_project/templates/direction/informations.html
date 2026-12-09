@@ -1,0 +1,91 @@
+{% extends "direction/base.html" %}
+{% load direction_fr %}
+{% block title %}Informations de l’école{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Consultation</p>
+      <h1>Informations de l’école</h1>
+    </div>
+    <a href="{% url 'chat:conversation' %}" class="vm-doc-button vm-doc-button--primary">Poser une question à l’assistant</a>
+  </div>
+  <p class="vm-doc-intro">
+    Retrouvez les événements de la vie étudiante, les décisions en vigueur de la
+    Direction des études et le règlement intérieur. Seules les informations
+    autorisées pour votre compte sont affichées.
+  </p>
+</section>
+
+<h2 class="vm-info-section-title">Vie étudiante : événements à venir</h2>
+{% if evenements %}
+  <div class="vm-info-grid">
+    {% for ev in evenements %}
+      <article class="vm-info-card{% if ev.statut == 'annule' %} vm-info-card--annule{% endif %}">
+        <div class="vm-info-tags">
+          <span class="vm-doc-pill">{{ ev.get_type_evenement_display }}</span>
+          {% if ev.statut == 'annule' %}<span class="vm-info-status vm-info-status--annule">Annulé</span>{% endif %}
+          {% if ev.statut == 'reporte' %}<span class="vm-info-status vm-info-status--reporte">Reporté</span>{% endif %}
+        </div>
+        <h3>{{ ev.titre }}</h3>
+        <dl class="vm-info-facts">
+          <div><strong>Quand :</strong>
+            {% if ev.date_fin %}du {{ ev.date_debut|date_heure_fr }} au {{ ev.date_fin|date_heure_fr }}{% else %}le {{ ev.date_debut|date_heure_fr }}{% endif %}
+          </div>
+          {% if ev.lieu %}<div><strong>Où :</strong> {{ ev.lieu }}</div>{% endif %}
+          {% if ev.organisateur %}<div><strong>Organisé par :</strong> {{ ev.organisateur }}</div>{% endif %}
+          <div><strong>Pour :</strong> {{ ev.get_public_concerne_display }}{% if ev.precision_public %} ({{ ev.precision_public }}){% endif %}</div>
+          <div><strong>Inscription :</strong>
+            {% if ev.inscription_requise %}obligatoire{% if ev.date_limite_inscription %}, avant le {{ ev.date_limite_inscription|date_heure_fr }}{% endif %}{% else %}non requise{% endif %}
+          </div>
+          {% if ev.participation_financiere %}<div><strong>Participation :</strong> {{ ev.participation_financiere|fcfa }}</div>{% endif %}
+          {% if ev.motif_changement and ev.statut != 'prevu' %}<div><strong>Motif :</strong> {{ ev.motif_changement }}</div>{% endif %}
+        </dl>
+        <p class="vm-info-text">{{ ev.description }}</p>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <section class="vm-doc-panel vm-doc-panel--empty"><p>Aucun événement à venir pour le moment.</p></section>
+{% endif %}
+
+<h2 class="vm-info-section-title">Décisions en vigueur de la Direction des études</h2>
+{% if decisions %}
+  <div class="vm-info-grid">
+    {% for d in decisions %}
+      <article class="vm-info-card">
+        <div class="vm-info-tags">
+          <span class="vm-doc-pill">{{ d.get_type_decision_display }}</span>
+          <span class="vm-doc-version">{{ d.reference }}</span>
+        </div>
+        <h3>{{ d.titre }}</h3>
+        <dl class="vm-info-facts">
+          <div><strong>Décidée le :</strong> {{ d.date_decision|date_fr }}</div>
+          <div><strong>En vigueur depuis :</strong> {{ d.date_effet|default:d.date_decision|date_fr }}{% if d.date_fin_validite %}, jusqu’au {{ d.date_fin_validite|date_fr }}{% endif %}</div>
+          <div><strong>Pour :</strong> {{ d.get_public_concerne_display }}{% if d.precision_public %} ({{ d.precision_public }}){% endif %}</div>
+          {% if d.article_reglement %}
+            <div><strong>Règlement :</strong> <a href="{% url 'direction:reglement' %}#article-{{ d.article_reglement.numero }}">article {{ d.article_reglement.numero }} ({{ d.article_reglement.titre }})</a></div>
+          {% endif %}
+        </dl>
+        <p class="vm-info-text">{{ d.objet }}</p>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <section class="vm-doc-panel vm-doc-panel--empty"><p>Aucune décision en vigueur n’est publiée pour votre profil.</p></section>
+{% endif %}
+
+<h2 class="vm-info-section-title">Règlement intérieur</h2>
+<section class="vm-doc-panel">
+  {% if reglement %}
+    <p class="vm-doc-intro">{{ reglement.document.title }} — {{ reglement.articles.count }} articles.</p>
+    <div class="vm-doc-actions">
+      <a href="{% url 'direction:reglement' %}" class="vm-doc-button vm-doc-button--secondary">Lire le règlement</a>
+      <a href="{% url 'knowledge:document-download' reglement.document_id %}" class="vm-doc-button vm-doc-button--primary">Télécharger le fichier Word</a>
+    </div>
+  {% else %}
+    <p class="vm-doc-intro">Le règlement intérieur n’est pas encore chargé ou n’est pas accessible à votre compte.</p>
+  {% endif %}
+</section>
+{% endblock %}

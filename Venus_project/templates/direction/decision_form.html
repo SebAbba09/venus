@@ -1,0 +1,58 @@
+{% extends "direction/base.html" %}
+{% block title %}{% if decision %}Modifier la décision{% else %}Nouvelle décision{% endif %}{% endblock %}
+{% block espace %}Direction des études{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-panel-header vm-doc-panel-header--stack">
+    <div>
+      <p class="vm-doc-eyebrow">Direction des études</p>
+      <h1>{% if decision %}Modifier la décision {{ decision.reference }}{% else %}Nouvelle décision administrative{% endif %}</h1>
+    </div>
+    <a href="{% url 'direction:decision-liste' %}" class="vm-doc-button vm-doc-button--secondary">Retour à la liste</a>
+  </div>
+
+  {% if decision and decision.statut == 'en_vigueur' %}
+    <p class="vm-info-notice">Cette décision est en vigueur : l’enregistrement la republie aussitôt avec le nouveau texte.</p>
+  {% else %}
+    <p class="vm-doc-intro">Enregistrez un brouillon pour le relire, ou publiez directement : la décision entre alors en vigueur.</p>
+  {% endif %}
+
+  <form method="post" novalidate class="vm-doc-form">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <ul class="vm-doc-errorlist" role="alert">{% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    <div class="vm-doc-form-grid">
+      <fieldset class="vm-doc-form-section">
+        <legend>La décision</legend>
+        {% include "direction/_champ.html" with field=form.reference %}
+        {% include "direction/_champ.html" with field=form.titre %}
+        {% include "direction/_champ.html" with field=form.type_decision %}
+        {% include "direction/_champ.html" with field=form.objet %}
+        {% include "direction/_champ.html" with field=form.article_reglement %}
+      </fieldset>
+
+      <fieldset class="vm-doc-form-section">
+        <legend>Dates et diffusion</legend>
+        {% include "direction/_champ.html" with field=form.date_decision %}
+        {% include "direction/_champ.html" with field=form.date_effet %}
+        {% include "direction/_champ.html" with field=form.date_fin_validite %}
+        {% include "direction/_champ.html" with field=form.public_concerne %}
+        {% include "direction/_champ.html" with field=form.precision_public %}
+        {% include "direction/_champ.html" with field=form.niveau_acces %}
+      </fieldset>
+    </div>
+
+    <div class="vm-doc-form-actions">
+      {% if decision and decision.statut == 'en_vigueur' %}
+        <button type="submit" class="vm-doc-button vm-doc-button--primary">Enregistrer et republier</button>
+      {% else %}
+        <button type="submit" class="vm-doc-button vm-doc-button--secondary">Enregistrer le brouillon</button>
+        <button type="submit" name="publier" value="1" class="vm-doc-button vm-doc-button--success">Enregistrer et publier</button>
+      {% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

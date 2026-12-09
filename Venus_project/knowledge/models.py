@@ -37,6 +37,21 @@ class Document(models.Model):
         PRIVATE = 'private', 'Private'
         GROUP = 'group', 'Group'
 
+    class Nature(models.TextChoices):
+        """Informational scope of a document (périmètre Direction des études).
+
+        Only REGLEMENT, DECISION and EVENEMENT documents belong to the corpus
+        of the assistant.  DECISION and EVENEMENT documents are generated and
+        kept in sync from the records of the ``direction`` application: they
+        are never edited, versioned or published by hand.  HORS_PERIMETRE
+        keeps documents created before the refocusing, out of the corpus.
+        """
+
+        REGLEMENT = 'reglement', 'Règlement ou texte de référence'
+        DECISION = 'decision', 'Décision de la Direction des études'
+        EVENEMENT = 'evenement', 'Événement de la vie étudiante'
+        HORS_PERIMETRE = 'hors_perimetre', 'Hors périmètre (archive)'
+
     title = models.CharField(max_length=250)
     description = models.TextField(blank=True, default='')
     category = models.ForeignKey(
@@ -53,6 +68,11 @@ class Document(models.Model):
         max_length=20,
         choices=Status.choices,
         default=Status.DRAFT,
+    )
+    nature = models.CharField(
+        max_length=20,
+        choices=Nature.choices,
+        default=Nature.REGLEMENT,
     )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -85,6 +105,34 @@ class Document(models.Model):
     @property
     def current_version(self):
         return self.versions.order_by('-version_number').first()
+
+    @property
+    def is_synchronised(self):
+        """True for documents generated from a ``direction`` record."""
+        return self.nature in SYNCHRONISED_NATURES
+
+    @property
+    def is_loaded_reglement(self):
+        """True for the document of the loaded règlement intérieur."""
+        return hasattr(self, 'reglement_interieur')
+
+    @property
+    def is_managed(self):
+        """Never edited by hand: decisions, events and the règlement intérieur."""
+        return self.is_synchronised or self.is_loaded_reglement
+
+
+# Corpus of the assistant: règlement intérieur, décisions, événements.
+IN_SCOPE_NATURES = (
+    Document.Nature.REGLEMENT,
+    Document.Nature.DECISION,
+    Document.Nature.EVENEMENT,
+)
+# Documents generated from the records of the ``direction`` application.
+SYNCHRONISED_NATURES = (
+    Document.Nature.DECISION,
+    Document.Nature.EVENEMENT,
+)
 
 
 class DocumentVersion(models.Model):

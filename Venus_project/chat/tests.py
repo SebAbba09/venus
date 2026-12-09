@@ -601,6 +601,9 @@ class TestAbstentionNormalisation(SimpleTestCase):
             "Je n'ai pas accès à des informations sur ce sujet.",
             "Aucune information n'est disponible.",
             "Malheureusement, cela n'est pas précisé.",
+            # Observed on Kaggle (8/12): the echoed question was removed, leaving the heading only.
+            "Non couvert par les documents :",
+            "Non couvert par les documents : le prix d'un billet d'avion.",
         ]
         for text in refusals:
             with self.subTest(text=text):
@@ -613,6 +616,7 @@ class TestAbstentionNormalisation(SimpleTestCase):
             "Les frais d'inscription sont de 200 000 F CFA.",
             "Le Master Big Data ne propose pas de rentrée en M2 selon le document.",
             "Selon le contexte documentaire fourni, l'ESTM propose deux programmes.",
+            "Frais : 200 000 F CFA. Non couvert par les documents : le salaire en 2035.",
         ]
         for text in answers:
             with self.subTest(text=text):

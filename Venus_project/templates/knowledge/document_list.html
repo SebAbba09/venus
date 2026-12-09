@@ -80,12 +80,17 @@
           </td>
           <td data-label="Actions">
             <div class="vm-doc-actions">
-              <a href="{% url 'knowledge:document-upload' doc.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Upload</a>
+              {% if entry.managed %}
+                <span class="vm-doc-pill" title="Règlement chargé depuis le corpus, ou document généré depuis une décision ou un événement">Géré par l’application</span>
+              {% else %}
+                <a href="{% url 'knowledge:document-upload' doc.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Upload</a>
+              {% endif %}
 
               {% if ver and not entry.masked %}
                 <a href="{% url 'knowledge:document-download' doc.pk %}" class="vm-doc-button vm-doc-button--primary vm-doc-button--small">Télécharger</a>
               {% endif %}
 
+              {% if not entry.managed %}
               {% if doc.status != 'active' %}
                 {% if ver %}
                   <form method="post" action="{% url 'knowledge:document-publish' doc.pk %}" class="vm-doc-action-form">
@@ -117,6 +122,7 @@
                     Archiver
                   </button>
                 </form>
+              {% endif %}
               {% endif %}
             </div>
           </td>

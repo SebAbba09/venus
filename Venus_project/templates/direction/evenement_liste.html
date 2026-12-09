@@ -1,0 +1,83 @@
+{% extends "direction/base.html" %}
+{% load direction_fr %}
+{% block title %}Vie étudiante{% endblock %}
+{% block espace %}Communication{% endblock %}
+
+{% block page_content %}
+<section class="vm-doc-panel vm-doc-panel--hero">
+  <div class="vm-doc-panel-header">
+    <div>
+      <p class="vm-doc-eyebrow">Communication</p>
+      <h1>Événements de la vie étudiante</h1>
+    </div>
+    <a href="{% url 'direction:evenement-creer' %}" class="vm-doc-button vm-doc-button--primary">Nouvel événement</a>
+  </div>
+  <p class="vm-doc-intro">
+    Sorties, soirées, tournois, journées culturelles, activités des clubs et de
+    l’amicale. Un événement reporté ou annulé reste visible avec son statut,
+    pour que personne ne se déplace pour rien. Aucun nom ni aucune coordonnée
+    personnelle dans les fiches.
+  </p>
+</section>
+
+{% if evenements %}
+<section class="vm-doc-panel">
+  <div class="vm-doc-table-wrap">
+    <table class="vm-doc-table vm-info-table" aria-label="Événements de la vie étudiante">
+      <thead>
+        <tr>
+          <th scope="col">Événement</th>
+          <th scope="col">Type</th>
+          <th scope="col">Date</th>
+          <th scope="col">Lieu</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in evenements %}
+        <tr>
+          <td data-label="Événement">
+            <div class="vm-doc-title-block">
+              <strong>{{ ev.titre }}</strong>
+              {% if ev.organisateur %}<span>{{ ev.organisateur }}</span>{% endif %}
+            </div>
+          </td>
+          <td data-label="Type">{{ ev.get_type_evenement_display }}</td>
+          <td data-label="Date">{{ ev.date_debut|date_heure_fr }}</td>
+          <td data-label="Lieu">{{ ev.lieu|default:"—" }}</td>
+          <td data-label="Statut">
+            <span class="vm-doc-badge vm-doc-badge--{% if ev.statut == 'prevu' %}active{% elif ev.statut == 'annule' %}archived{% elif ev.statut == 'reporte' %}inactive{% else %}draft{% endif %}">{{ ev.get_statut_display }}</span>
+          </td>
+          <td data-label="Actions">
+            <div class="vm-doc-actions">
+              <a href="{% url 'direction:evenement-modifier' ev.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Modifier</a>
+              {% if ev.statut == 'brouillon' %}
+                <form method="post" action="{% url 'direction:evenement-publier' ev.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-doc-button vm-doc-button--success vm-doc-button--small">Publier</button>
+                </form>
+              {% else %}
+                {% if ev.statut != 'annule' %}
+                  <form method="post" action="{% url 'direction:evenement-reporter' ev.pk %}" class="vm-doc-action-form">
+                    {% csrf_token %}
+                    <button type="submit" class="vm-doc-button vm-doc-button--warning vm-doc-button--small" data-confirm-message="Marquer « {{ ev.titre }} » comme reporté ? Modifiez d’abord ses dates." onclick="return confirm(this.dataset.confirmMessage);">Reporté</button>
+                  </form>
+                  <form method="post" action="{% url 'direction:evenement-annuler' ev.pk %}" class="vm-doc-action-form">
+                    {% csrf_token %}
+                    <button type="submit" class="vm-doc-button vm-doc-button--danger vm-doc-button--small" data-confirm-message="Annuler « {{ ev.titre }} » ?" onclick="return confirm(this.dataset.confirmMessage);">Annuler</button>
+                  </form>
+                {% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="vm-doc-panel vm-doc-panel--empty"><p>Aucun événement pour le moment.</p></section>
+{% endif %}
+{% endblock %}

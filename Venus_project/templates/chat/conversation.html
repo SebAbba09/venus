@@ -27,6 +27,26 @@
         <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
         <span>Conversation</span>
       </a>
+      <a class="vm-chat-nav-link" href="{% url 'direction:informations' %}">
+        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
+        <span>Informations de l’école</span>
+      </a>
+      <a class="vm-chat-nav-link" href="{% url 'direction:reglement' %}">
+        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
+        <span>Règlement intérieur</span>
+      </a>
+      {% if vm_peut_gerer_decisions %}
+      <a class="vm-chat-nav-link" href="{% url 'direction:decision-liste' %}">
+        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
+        <span>Publier une décision</span>
+      </a>
+      {% endif %}
+      {% if vm_peut_gerer_evenements %}
+      <a class="vm-chat-nav-link" href="{% url 'direction:evenement-liste' %}">
+        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
+        <span>Publier un événement</span>
+      </a>
+      {% endif %}
     </nav>
 
     <div class="vm-chat-sidebar-note">
@@ -72,22 +92,23 @@
         <div class="vm-chat-welcome" id="welcome-screen">
           <div class="vm-chat-welcome-mark" aria-hidden="true">V</div>
           <p class="vm-chat-welcome-eyebrow">VENUS M2 · ESTM</p>
-          <h2>Une question sur vos documents&nbsp;?</h2>
+          <h2>Une question sur la vie de l’école&nbsp;?</h2>
           <p class="vm-chat-welcome-copy">
-            Posez votre question en langage naturel. Les réponses s’appuient sur les passages accessibles à votre compte.
+            Règlement intérieur, décisions de la Direction des études, événements de la vie étudiante :
+            posez votre question en langage naturel. Les réponses s’appuient sur les informations accessibles à votre compte.
           </p>
           <div class="vm-chat-suggestions" aria-label="Suggestions de questions">
-            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels éléments des documents répondent à ma question ?">
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Combien d’absences non justifiées sont tolérées dans un module ?">
               <span aria-hidden="true">↗</span>
-              <span>Explorer une question dans les documents</span>
+              <span>Vérifier une règle du règlement intérieur</span>
             </button>
-            <button type="button" class="vm-chat-suggestion" data-suggestion="Peux-tu résumer les informations pertinentes sur ce sujet ?">
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels sont les frais de la session de rattrapage ?">
               <span aria-hidden="true">↗</span>
-              <span>Demander une synthèse sourcée</span>
+              <span>Retrouver une décision de la Direction des études</span>
             </button>
-            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels documents accessibles peuvent m’aider sur ce sujet ?">
+            <button type="button" class="vm-chat-suggestion" data-suggestion="Quels sont les prochains événements de la vie étudiante ?">
               <span aria-hidden="true">↗</span>
-              <span>Repérer des documents utiles</span>
+              <span>Découvrir les prochains événements</span>
             </button>
           </div>
           <p class="vm-chat-session-note">Seuls les échanges de cette page sont affichés. L’historique n’est pas rechargé après actualisation.</p>
