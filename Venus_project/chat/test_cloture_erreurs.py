@@ -48,7 +48,8 @@ class EmbeddingProviderConfigurationErrorTests(TestCase):
         with self.assertLogs('chat.rag', level='ERROR') as captured:
             response = self._post()
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()['code'], 'retrieval_unavailable')
+        self.assertEqual(response.json()['code'], 'retrieval_not_configured')
+        self.assertIn('pas configurée', response.json()['error'])
         self.assertNotIn('unknown-provider', response.content.decode())
         self.assertTrue(any('RAG configuration error' in line for line in captured.output))
         self.assertFalse(Message.objects.exists())

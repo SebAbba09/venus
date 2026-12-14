@@ -39,6 +39,7 @@ from knowledge.access import (
 from knowledge.models import Category, Document, DocumentAccessAudit, DocumentVersion
 from knowledge.publication import change_document_status
 from knowledge.services import ingest_document_version
+from knowledge.traitement import enfiler_preparation
 
 from .models import DecisionAdministrative, EvenementScolaire
 
@@ -206,6 +207,9 @@ def _synchroniser(user, record, nature, texte, cible):
             version.file.save(nom, ContentFile(contenu), save=False)
             version.save()
             ingest_document_version(version)
+            # Indexing runs in the task queue; the task is rolled back with
+            # this transaction if the publication is refused below.
+            enfiler_preparation(version)
             record_document_event(
                 user, document, action='direction_version',
                 result=DocumentAccessAudit.Result.ALLOWED,

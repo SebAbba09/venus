@@ -154,6 +154,15 @@
     };
   }
 
+  async function readErrorCode(response) {
+    try {
+      const data = await response.clone().json();
+      return data && typeof data.code === "string" ? data.code : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
   function validatePayload(data) {
     if (
       !data ||
@@ -400,6 +409,9 @@
 
       if (!response.ok) {
         const failure = getHttpError(response);
+        if (response.status === 503 && (await readErrorCode(response)) === "retrieval_not_configured") {
+          failure.message = "La recherche documentaire n’est pas configurée sur ce serveur : l’assistant ne peut pas encore répondre à partir des documents. Prévenez l’administrateur.";
+        }
         throw new ChatRequestError(
           failure.message,
           failure.kind,

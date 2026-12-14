@@ -11,6 +11,7 @@ listed and skipped: run ``ingest_document_version`` for them first.
 """
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
+from django.utils import timezone
 
 from knowledge.access import record_document_event
 from knowledge.embedding_service import (
@@ -18,7 +19,7 @@ from knowledge.embedding_service import (
     persist_document_version_embeddings,
 )
 from knowledge.embeddings import get_embedding_provider
-from knowledge.models import IN_SCOPE_NATURES, Document, DocumentAccessAudit
+from knowledge.models import IN_SCOPE_NATURES, Document, DocumentAccessAudit, DocumentVersion
 
 
 class Command(BaseCommand):
@@ -62,6 +63,12 @@ class Command(BaseCommand):
             total += stats['total']
             created += stats['created']
             reused += stats['reused']
+            # The version is now usable by the assistant (knowledge.traitement).
+            DocumentVersion.objects.filter(pk=version.pk).update(
+                etat_traitement=DocumentVersion.EtatTraitement.PRETE,
+                erreur_traitement='',
+                etat_modifie_le=timezone.now(),
+            )
             try:
                 record_document_event(None, document, 'index',
                                       DocumentAccessAudit.Result.ALLOWED)

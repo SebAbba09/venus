@@ -1,3 +1,5 @@
+{% comment %}
+CODE MORT (14/12/2026) — application héritée « Venus », absente de INSTALLED_APPS ; conservée commentée.
 <!-- view_reminders.html -->
 <h2>Your Reminders</h2>
 {% load django_bootstrap5%}
@@ -7,3 +9,4 @@
     <li>{{ reminder.message }} at {{ reminder.time }}</li>
     {% endfor %}
 </ul>
+{% endcomment %}

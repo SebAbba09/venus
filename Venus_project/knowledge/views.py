@@ -7,6 +7,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -22,6 +23,7 @@ from .access import (
 )
 from .models import Category, Document, DocumentAccessAudit, DocumentVersion
 from .publication import change_document_status
+from .traitement import enfiler_preparation
 
 
 def document_label_for(user, document):
@@ -331,6 +333,11 @@ def document_list(request):
             'display_title': document_label_for(request.user, doc),
             # Règlement, decisions and events: no manual action is offered.
             'managed': doc.is_managed,
+            # Processing state of the latest version (task queue); the error
+            # text is shown to administrators only for unmasked documents.
+            'etat': current.etat_traitement if current else '',
+            'etat_label': current.get_etat_traitement_display() if current else '',
+            'erreur': (current.erreur_traitement if current and not masked else ''),
         }
         (masked_list if masked else doc_list).append(entry)
     doc_list.extend(sorted(masked_list, key=lambda item: item['document'].pk))
@@ -415,12 +422,16 @@ def document_upload(request, document_id):
     if request.method == 'POST':
         form = DocumentVersionUploadForm(request.POST, request.FILES)
         if form.is_valid():
-            version = form.save(commit=False)
-            version.document = document
-            version.version_number = _get_next_version_number(document)
-            version.original_filename = request.FILES['file'].name
-            version.uploaded_by = request.user
-            version.save()
+            with transaction.atomic():
+                version = form.save(commit=False)
+                version.document = document
+                version.version_number = _get_next_version_number(document)
+                version.original_filename = request.FILES['file'].name
+                version.uploaded_by = request.user
+                version.etat_traitement = DocumentVersion.EtatTraitement.RECUE
+                version.save()
+                # Ingestion and indexing run in the task queue (lancer_worker).
+                enfiler_preparation(version)
             record_document_event(
                 request.user,
                 document,
@@ -431,15 +442,16 @@ def document_upload(request, document_id):
                 request,
                 f'Version {version.version_number} uploadée pour « {label} ».'
             )
-            if document.status == Document.Status.ACTIVE:
-                # Faithful statement of a known limit: retrieval only uses
-                # the latest version, which has no chunk yet.
-                messages.warning(
-                    request,
-                    f'Tant que la version {version.version_number} n\u2019est pas '
-                    'ingérée puis indexée, ce document n\u2019est plus utilisé '
-                    'par l\u2019assistant dans ses réponses.'
-                )
+            suite = (
+                ' D\u2019ici là, l\u2019assistant continue d\u2019utiliser la version '
+                'précédente prête.' if version.version_number > 1
+                else ' L\u2019assistant l\u2019utilisera dès qu\u2019elle sera prête.'
+            )
+            messages.info(
+                request,
+                f'La version {version.version_number} sera découpée puis indexée '
+                'automatiquement par la file de tâches.' + suite
+            )
             return redirect('knowledge:document-list')
     else:
         form = DocumentVersionUploadForm()

@@ -15,6 +15,22 @@ from .services import GeneratorConfigurationError, get_generator
 
 logger = logging.getLogger(__name__)
 
+QWEN3_PROVIDER = "qwen3"
+ERROR_MESSAGES = {
+    "retrieval_not_configured": (
+        "La recherche documentaire n\u2019est pas configurée sur ce serveur : "
+        "l\u2019assistant ne peut pas encore répondre à partir des documents. "
+        "Prévenez l\u2019administrateur."
+    ),
+}
+
+
+def _retrieval_configured():
+    """True when the embedding provider setting selects Qwen3, the only profile
+    retrieval accepts (knowledge.retrieval). Reads the setting only."""
+    provider = getattr(settings, "M2_EMBEDDING_PROVIDER", "stub")
+    return isinstance(provider, str) and provider.strip().lower() == QWEN3_PROVIDER
+
 
 def _generation_disabled():
     """True only when get_generator() would return the offline Stub (option B).
@@ -35,7 +51,10 @@ def conversation_view(request):
     return render(
         request,
         "chat/conversation.html",
-        {"generation_disabled": _generation_disabled()},
+        {
+            "generation_disabled": _generation_disabled(),
+            "retrieval_configured": _retrieval_configured(),
+        },
     )
 
 
@@ -151,10 +170,11 @@ def message_view(request):
         content.strip(), request.user, recent_messages, generator
     )
     if outcome.status == "error":
+        code = outcome.error_code or "rag_unavailable"
         return JsonResponse(
             {
-                "error": "Document response temporarily unavailable.",
-                "code": outcome.error_code or "rag_unavailable",
+                "error": ERROR_MESSAGES.get(code, "Document response temporarily unavailable."),
+                "code": code,
             },
             status=503,
         )

@@ -136,6 +136,21 @@ SYNCHRONISED_NATURES = (
 
 
 class DocumentVersion(models.Model):
+    class EtatTraitement(models.TextChoices):
+        """Processing state of a version (task queue ``preparer_version``).
+
+        HISTORIQUE: version created before the state was tracked or outside
+        the pipeline (tests, data loaded by hand); it stays usable as before.
+        """
+
+        RECUE = 'recue', 'Reçue, en attente de traitement'
+        INGESTION = 'ingestion', 'Découpage en cours'
+        INDEXATION = 'indexation', 'Indexation en cours'
+        PRETE = 'prete', 'Prête'
+        ECHEC = 'echec', 'Traitement en échec'
+        REMPLACEE = 'remplacee', 'Remplacée avant d’être prête'
+        HISTORIQUE = 'historique', 'Antérieure au suivi'
+
     document = models.ForeignKey(
         'knowledge.Document',
         on_delete=models.CASCADE,
@@ -153,6 +168,14 @@ class DocumentVersion(models.Model):
         related_name='knowledge_versions_uploaded',
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    etat_traitement = models.CharField(
+        'état de traitement',
+        max_length=16,
+        choices=EtatTraitement.choices,
+        default=EtatTraitement.HISTORIQUE,
+    )
+    erreur_traitement = models.TextField('erreur de traitement', blank=True, default='')
+    etat_modifie_le = models.DateTimeField('état modifié le', null=True, blank=True)
 
     class Meta:
         ordering = ['document', '-version_number']
@@ -188,6 +211,14 @@ class DocumentVersion(models.Model):
         if hasattr(file_obj, 'seek'):
             file_obj.seek(0)
         return digest.hexdigest()
+
+
+# Versions the assistant may answer from: the most recent eligible version of
+# an active document is used (knowledge.access.authorized_chunks_for_retrieval).
+ETATS_ELIGIBLES = (
+    DocumentVersion.EtatTraitement.PRETE,
+    DocumentVersion.EtatTraitement.HISTORIQUE,
+)
 
 
 class DocumentAccessAudit(models.Model):

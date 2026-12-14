@@ -74,6 +74,7 @@
           <td data-label="Version courante">
             {% if ver %}
               <span class="vm-doc-version">v{{ ver.version_number }}{% if not entry.masked %} — {{ ver.original_filename }}{% endif %}</span>
+              <span class="vm-doc-etat vm-doc-etat--{{ entry.etat }}"{% if entry.erreur %} title="{{ entry.erreur }}"{% endif %}>{{ entry.etat_label }}</span>
             {% else %}
               <em>Aucune version</em>
             {% endif %}

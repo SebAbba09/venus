@@ -1,13 +1,83 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>Inscription Venus M2</title></head>
-<body>
-  <h1>Inscription</h1>
-  <form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Créer le compte</button>
-  </form>
-  <a href="{% url 'users:login' %}">Se connecter</a>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}Créer un compte — Venus M2 | ESTM{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  <section class="vm-auth-editorial" aria-labelledby="vm-auth-editorial-title">
+    <a class="vm-auth-brand" href="https://www.estm.sn/">
+      <span class="vm-auth-brand-estm">ESTM</span>
+      <span class="vm-auth-brand-product">Venus M2 · Assistant documentaire</span>
+    </a>
+
+    <div class="vm-auth-message">
+      <p class="vm-auth-eyebrow">École supérieure de technologie et de management</p>
+      <h1 class="vm-auth-heading" id="vm-auth-editorial-title">Le savoir de l’institution, à portée de question.</h1>
+      <span class="vm-auth-accent" aria-hidden="true"></span>
+      <p class="vm-auth-description">
+        Votre compte est examiné par l’administration de l’ESTM, qui l’active et vous attribue votre rôle.
+      </p>
+    </div>
+
+    <div class="vm-auth-editorial-footer">
+      <span class="vm-auth-footer-mark" aria-hidden="true"></span>
+      <span>Un espace numérique au service de la communauté ESTM</span>
+    </div>
+  </section>
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      <p class="vm-auth-form-eyebrow">Espace Venus M2</p>
+
+      {% if inscription_enregistree %}
+        <h2 class="vm-auth-title" id="vm-auth-title">Demande enregistrée.</h2>
+        <p class="vm-auth-intro" role="status">
+          Votre compte a été créé. Il sera activé par un administrateur, qui vous attribuera votre rôle ; vous pourrez ensuite vous connecter.
+        </p>
+        <a class="vm-auth-submit" href="{% url 'users:login' %}">Retour à la connexion</a>
+      {% else %}
+        <h2 class="vm-auth-title" id="vm-auth-title">Créer un compte</h2>
+        <p class="vm-auth-intro">Le compte reste inactif jusqu’à sa validation par un administrateur.</p>
+
+        <form class="vm-auth-form" method="post" novalidate>
+          {% csrf_token %}
+
+          {% if form.non_field_errors %}
+            <div class="vm-auth-nonfield-errors" role="alert">
+              {{ form.non_field_errors }}
+            </div>
+          {% endif %}
+
+          {% for field in form.visible_fields %}
+            <div class="vm-auth-field{% if field.errors %} vm-auth-field--invalid{% endif %}">
+              <label class="vm-auth-label" for="{{ field.id_for_label }}">
+                {% if field.name == "password1" %}Mot de passe
+                {% elif field.name == "password2" %}Confirmation du mot de passe
+                {% else %}{{ field.label }}{% endif %}
+              </label>
+              <div class="vm-auth-control">{{ field }}</div>
+              {% if field.errors %}
+                <ul class="vm-auth-errors" id="{{ field.auto_id }}_error" role="alert">
+                  {% for error in field.errors %}
+                    <li>{{ error }}</li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </div>
+          {% endfor %}
+
+          <button class="vm-auth-submit" type="submit">Créer le compte</button>
+        </form>
+      {% endif %}
+
+      <div class="vm-auth-support">
+        <nav class="vm-auth-links" aria-label="Liens">
+          <a href="{% url 'users:login' %}">J’ai déjà un compte</a>
+          <a href="https://www.estm.sn/">Site officiel de l’ESTM</a>
+        </nav>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}

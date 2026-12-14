@@ -1693,6 +1693,29 @@
   overflow-wrap: anywhere;
 }
 
+/* Processing state of the current version (task queue). */
+.vm-doc-etat {
+  display: inline-block;
+  margin-top: 0.25rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: #eef0f4;
+  color: var(--vm-color-night);
+}
+
+.vm-doc-etat--prete,
+.vm-doc-etat--historique {
+  background: #e3f4ea;
+  color: #1d6b3d;
+}
+
+.vm-doc-etat--echec {
+  background: #fde8e8;
+  color: #9b1c1c;
+}
+
 .vm-doc-actions {
   display: flex;
   flex-wrap: wrap;

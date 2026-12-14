@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
+from django.utils import timezone
 
 from knowledge.embedding_service import (
     PIPELINE_VERSION,
@@ -65,6 +66,12 @@ class Command(BaseCommand):
             options['document_version_id'],
             'index',
             DocumentAccessAudit.Result.ALLOWED,
+        )
+        # The version is now usable by the assistant (knowledge.traitement).
+        DocumentVersion.objects.filter(pk=options['document_version_id']).update(
+            etat_traitement=DocumentVersion.EtatTraitement.PRETE,
+            erreur_traitement='',
+            etat_modifie_le=timezone.now(),
         )
 
         self.stdout.write(f'Total: {stats["total"]}')

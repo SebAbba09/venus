@@ -129,7 +129,7 @@ def answer_with_retrieval(
         results = retrieve(query, user, top_k=top_k, provider=provider)
     except RetrievalConfigurationError:
         logger.exception("RAG configuration error")
-        return RagOutcome("error", None, [], 0, "retrieval_unavailable")
+        return RagOutcome("error", None, [], 0, "retrieval_not_configured")
     except RetrievalError:
         logger.exception("RAG retrieval error")
         return RagOutcome("error", None, [], 0, "retrieval_unavailable")

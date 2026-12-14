@@ -802,7 +802,7 @@ class RagOrchestrationE2ETests(_E2EBase):
             provider=provider,
         )
         self.assertEqual(outcome.status, 'error')
-        self.assertEqual(outcome.error_code, 'retrieval_unavailable')
+        self.assertEqual(outcome.error_code, 'retrieval_not_configured')
         self.assertEqual(outcome.retrieved_count, 0)
         self.assertEqual(provider.query_calls, [])
 

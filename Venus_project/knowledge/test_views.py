@@ -306,6 +306,50 @@ class DocumentUploadTests(DocumentManagementFixtures):
         self.assertIsNotNone(event)
         self.assertEqual(event.result, DocumentAccessAudit.Result.ALLOWED)
 
+    def test_upload_enqueues_preparation_of_the_new_version(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from taches.models import Tache
+
+        doc = self.make_doc()
+        self.client.force_login(self.doc_admin)
+        f = SimpleUploadedFile('file.txt', b'contenu a indexer', content_type='text/plain')
+        response = self.client.post(
+            reverse('knowledge:document-upload', args=[doc.pk]), {'file': f}, follow=True,
+        )
+        version = doc.versions.get()
+        self.assertEqual(version.etat_traitement, DocumentVersion.EtatTraitement.RECUE)
+        tache = Tache.objects.get()
+        self.assertEqual(tache.type_tache, 'preparer_version')
+        self.assertEqual(tache.parametres, {'version_id': version.pk})
+        self.assertContains(response, 'indexée automatiquement')
+
+    def test_document_list_shows_processing_state_of_current_version(self):
+        ready_doc = self.make_doc()
+        failed_doc = self.make_doc()
+        self.make_version(ready_doc)
+        failed = self.make_version(failed_doc)
+        DocumentVersion.objects.filter(pk=failed.pk).update(
+            etat_traitement=DocumentVersion.EtatTraitement.ECHEC
+        )
+        DocumentVersion.objects.filter(document=ready_doc).update(
+            etat_traitement=DocumentVersion.EtatTraitement.PRETE
+        )
+        self.client.force_login(self.doc_admin)
+        response = self.client.get(reverse('knowledge:document-list'))
+        self.assertContains(response, 'vm-doc-etat--echec')
+        self.assertContains(response, 'Traitement en échec')
+        self.assertContains(response, 'vm-doc-etat--prete')
+
+    def test_rejected_upload_enqueues_nothing(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from taches.models import Tache
+
+        doc = self.make_doc()
+        self.client.force_login(self.doc_admin)
+        f = SimpleUploadedFile('script.py', b'evil', content_type='text/plain')
+        self.client.post(reverse('knowledge:document-upload', args=[doc.pk]), {'file': f})
+        self.assertFalse(Tache.objects.exists())
+
 
 # ---------------------------------------------------------------------------
 # 4. Lifecycle actions

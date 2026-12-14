@@ -24,6 +24,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from knowledge.access import record_document_event
+from knowledge.traitement import enfiler_preparation
 from knowledge.models import (
     Category,
     Document,
@@ -207,6 +208,8 @@ def charger(chemin):
                 titre_section=article.titre_section, texte=article.texte,
                 chunk=chunk,
             )
+        # The articles are already split; the queue indexes them.
+        enfiler_preparation(version)
         record_document_event(None, document, action='reglement_charge',
                               result=DocumentAccessAudit.Result.ALLOWED)
     return ResultatChargement(True, reglement)

@@ -5,6 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from django.apps import apps
 from django.contrib.admin.sites import AdminSite
@@ -35,6 +36,8 @@ from knowledge.models import (
     DocumentVersion,
 )
 from knowledge.publication import change_document_status
+from taches.models import Tache
+from taches.services import executer_prochaine_tache
 from users.models import User
 
 from . import services
@@ -84,9 +87,21 @@ def _reglement_docx(dossier, dernier_article='Tout étudiant cumulant 3 absences
     return chemin
 
 
+def _traiter_file():
+    """Run the task queue with indexing simulated (pgvector is not available here)."""
+    with mock.patch('knowledge.traitement.get_embedding_provider'), mock.patch(
+        'knowledge.traitement.persist_document_version_embeddings',
+        return_value={'total': 1, 'created': 1, 'reused': 0},
+    ):
+        while executer_prochaine_tache() is not None:
+            pass
+
+
 def _charger_reglement():
     dossier = tempfile.mkdtemp(prefix='venus_reglement_', dir=_MEDIA)
-    return charger(_reglement_docx(dossier)).reglement
+    reglement = charger(_reglement_docx(dossier)).reglement
+    _traiter_file()
+    return reglement
 
 
 def _decision(**kwargs):
@@ -229,6 +244,21 @@ class DecisionPublicationTests(TestCase):
         self.assertIn('10 janvier 2027', texte)
         self.assertIn('article 2 (Frais pour activités pédagogiques supplémentaires)', texte)
         self.assertIn('15 000 FCFA', texte)
+        # Usable by the assistant only once the queue has indexed it.
+        version = document.versions.get()
+        self.assertEqual(version.etat_traitement, DocumentVersion.EtatTraitement.RECUE)
+        self.assertEqual(
+            list(Tache.objects.filter(etat=Tache.Etat.EN_ATTENTE)
+                 .values_list('parametres', flat=True)),
+            [{'version_id': version.pk}],
+        )
+        self.assertFalse(
+            authorized_chunks_for_retrieval(self.student)
+            .filter(document_version__document=document).exists()
+        )
+        _traiter_file()
+        version.refresh_from_db()
+        self.assertEqual(version.etat_traitement, DocumentVersion.EtatTraitement.PRETE)
         self.assertTrue(
             authorized_chunks_for_retrieval(self.student)
             .filter(document_version__document=document).exists()
@@ -239,13 +269,16 @@ class DecisionPublicationTests(TestCase):
 
     def test_republication_without_change_creates_no_version(self):
         services.publier_decision(self.direction, self.decision)
+        taches_avant = Tache.objects.count()
         resultat = services.publier_decision(self.direction, self.decision)
         self.assertTrue(resultat.ok)
         self.assertFalse(resultat.version_creee)
         self.assertEqual(self.decision.document.versions.count(), 1)
+        self.assertEqual(Tache.objects.count(), taches_avant)
 
     def test_edit_then_republication_creates_new_current_version(self):
         services.publier_decision(self.direction, self.decision)
+        _traiter_file()
         self.decision.objet = 'Les frais sont fixés à 20 000 FCFA par unité d’enseignement.'
         self.decision.save()
         resultat = services.publier_decision(self.direction, self.decision)
@@ -254,12 +287,17 @@ class DecisionPublicationTests(TestCase):
         document = self.decision.document
         self.assertEqual(document.versions.count(), 2)
         self.assertIn('20 000 FCFA', _chunk_text(document))
-        retrievable = authorized_chunks_for_retrieval(self.student).filter(
-            document_version__document=document
-        )
-        self.assertEqual(
-            set(retrievable.values_list('document_version__version_number', flat=True)), {2}
-        )
+
+        def versions_utilisees():
+            retrievable = authorized_chunks_for_retrieval(self.student).filter(
+                document_version__document=document
+            )
+            return set(retrievable.values_list('document_version__version_number', flat=True))
+
+        # The decision does not disappear: version 1 answers until version 2 is ready.
+        self.assertEqual(versions_utilisees(), {1})
+        _traiter_file()
+        self.assertEqual(versions_utilisees(), {2})
 
     def test_only_direction_publishes_decisions(self):
         for user in (self.communication, self.student):
@@ -269,6 +307,7 @@ class DecisionPublicationTests(TestCase):
         self.decision.refresh_from_db()
         self.assertIsNone(self.decision.document)
         self.assertEqual(self.decision.statut, DecisionAdministrative.Statut.BROUILLON)
+        self.assertFalse(Tache.objects.filter(etat=Tache.Etat.EN_ATTENTE).exists())
 
     def test_abrogation_removes_decision_from_corpus(self):
         services.publier_decision(self.direction, self.decision)
@@ -463,6 +502,11 @@ class ReglementInterieurTests(TestCase):
         self.assertIn('TITRE IV : ORGANISATION DE LA SCOLARITÉ', chunk.content)
         self.assertIn('Article 3 : Assiduité', chunk.content)
         self.assertEqual(chunk.metadata['article'], 3)
+        self.assertEqual(version.etat_traitement, DocumentVersion.EtatTraitement.PRETE)
+        self.assertEqual(
+            Tache.objects.get(parametres={'version_id': version.pk}).etat,
+            Tache.Etat.TERMINEE,
+        )
         self.assertEqual(
             authorized_chunks_for_retrieval(self.student)
             .filter(document_version__document=self.document).count(), 3,

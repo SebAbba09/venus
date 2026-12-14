@@ -3,6 +3,7 @@ import logging
 from django.db.models import OuterRef, Q, QuerySet, Subquery
 
 from .models import (
+    ETATS_ELIGIBLES,
     IN_SCOPE_NATURES,
     Document,
     DocumentAccessAudit,
@@ -190,9 +191,13 @@ def authorized_chunks_for_retrieval(user, embedding_space=None) -> QuerySet:
        must not expose them to retrieval).
     4. Only chunks belonging to the *current version* of the document are
        included.  The current version is determined deterministically as the
-       DocumentVersion with the highest version_number for that document.
-       Chunks from any older version are excluded even if the document is
-       active and accessible.
+       DocumentVersion with the highest version_number among the versions
+       whose processing state is eligible (``ETATS_ELIGIBLES``: ``prete`` or
+       ``historique``).  A newer version that is received, being processed,
+       failed or replaced does not hide the previous eligible one: the
+       assistant keeps answering from it until the new one is ready.  Chunks
+       from any other version are excluded.  To withdraw a content at once,
+       deactivate, archive or repeal the document (rule 3).
     5. The corpus is never widened when empty: if no authorised chunk exists,
        an empty QuerySet is returned without fallback.
 
@@ -219,7 +224,10 @@ def authorized_chunks_for_retrieval(user, embedding_space=None) -> QuerySet:
     # This is a pure SQL operation: no Python loop iterates over forbidden rows.
     current_version_subquery = (
         DocumentVersion.objects
-        .filter(document=OuterRef('document_version__document'))
+        .filter(
+            document=OuterRef('document_version__document'),
+            etat_traitement__in=ETATS_ELIGIBLES,
+        )
         .order_by('-version_number')
         .values('pk')[:1]
     )

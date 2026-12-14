@@ -12,6 +12,7 @@
   data-document-download-url="{% url 'knowledge:document-download' 0 %}"
   data-login-url="{% url 'users:login' %}"
   data-generation-disabled="{% if generation_disabled %}true{% else %}false{% endif %}"
+  data-retrieval-configured="{% if retrieval_configured %}true{% else %}false{% endif %}"
 >
   <aside class="vm-chat-sidebar" aria-label="Navigation de Venus M2">
     <a class="vm-chat-brand" href="{% url 'chat:conversation' %}" aria-label="Venus M2, accueil de la conversation">
@@ -71,6 +72,13 @@
         <span>Nouvelle conversation</span>
       </button>
     </header>
+
+    {% if not retrieval_configured %}
+    <p class="vm-chat-session-note vm-chat-demo-banner" role="note">
+      <strong>Recherche documentaire non configurée :</strong> ce serveur n’utilise pas le modèle d’embeddings Qwen3 avec PostgreSQL.
+      L’assistant ne peut pas encore répondre à partir des documents ; prévenez l’administrateur.
+    </p>
+    {% endif %}
 
     {% if generation_disabled %}
     <p class="vm-chat-session-note vm-chat-demo-banner" role="note">

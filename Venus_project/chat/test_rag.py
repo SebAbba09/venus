@@ -198,7 +198,7 @@ class RagOutcomeTests(SimpleTestCase):
         generator = FakeGenerator()
         outcome = answer_with_retrieval("question", object(), [], generator)
         self.assertEqual(outcome.status, "error")
-        self.assertEqual(outcome.error_code, "retrieval_unavailable")
+        self.assertEqual(outcome.error_code, "retrieval_not_configured")
         self.assertIsNone(outcome.response)
         self.assertEqual(generator.calls, [])
 

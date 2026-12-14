@@ -86,6 +86,7 @@ INSTALLED_APPS = [
     'chat',
     'knowledge',
     'direction',
+    'taches',
 ]
 
 AUTH_USER_MODEL = 'users.User'
