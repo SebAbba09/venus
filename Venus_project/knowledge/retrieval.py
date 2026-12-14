@@ -14,6 +14,8 @@ Security contract:
 """
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -103,11 +105,47 @@ def _validate_query(query: str) -> str:
     return stripped
 
 
+# Encoding a question costs about 265 ms on CPU with Qwen3; the vectors of
+# recent questions are kept on the provider instance (deterministic model,
+# so the same text always gives the same vector).  The cache lives and dies
+# with the provider: a released or replaced model takes its cache with it.
+TAILLE_CACHE_REQUETES = 256
+_VERROU_CACHE_REQUETES = threading.Lock()
+
+
+def _cache_requetes(provider):
+    cache = getattr(provider, '_vm_cache_requetes', None)
+    if cache is None:
+        cache = OrderedDict()
+        try:
+            provider._vm_cache_requetes = cache
+        except AttributeError:  # provider that refuses attributes: no cache
+            return None
+    return cache
+
+
 def _encode_query(provider, query: str) -> list[float]:
-    """Encode a single query string using embed_queries.
+    """Encode a single query string using embed_queries (with a small LRU cache).
 
     Raises RetrievalUnavailableError if the provider fails.
     """
+    cache = _cache_requetes(provider)
+    if cache is not None:
+        with _VERROU_CACHE_REQUETES:
+            if query in cache:
+                cache.move_to_end(query)
+                return list(cache[query])
+    vector = _encode_query_uncached(provider, query)
+    if cache is not None:
+        with _VERROU_CACHE_REQUETES:
+            cache[query] = tuple(vector)
+            cache.move_to_end(query)
+            while len(cache) > TAILLE_CACHE_REQUETES:
+                cache.popitem(last=False)
+    return list(vector)
+
+
+def _encode_query_uncached(provider, query: str) -> list[float]:
     try:
         vectors = provider.embed_queries([query])
     except Exception as exc:

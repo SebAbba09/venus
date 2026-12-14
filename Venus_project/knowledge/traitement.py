@@ -25,7 +25,7 @@ from taches import services as taches
 
 from .access import record_document_event
 from .embedding_service import EmbeddingPersistenceError, persist_document_version_embeddings
-from .embeddings import get_embedding_provider
+from .embeddings import get_embedding_provider, reset_embedding_provider_cache
 from .models import DocumentAccessAudit, DocumentVersion
 from .services import DocumentIngestionError, ingest_document_version
 
@@ -119,3 +119,5 @@ def preparation_en_echec(parametres, message):
 
 def enregistrer_taches():
     taches.enregistrer(TACHE_PREPARER_VERSION, preparer_version, en_echec=preparation_en_echec)
+    # The worker drops the cached embedding model when it is idle.
+    taches.enregistrer_liberation(reset_embedding_provider_cache)

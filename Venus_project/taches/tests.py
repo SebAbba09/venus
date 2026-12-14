@@ -12,6 +12,11 @@ from .models import Tache
 
 class FileDeTachesTests(TestCase):
     def setUp(self):
+        # The worker closes stale connections between tasks; inside a test
+        # transaction that would close the test connection (PostgreSQL).
+        patcher = mock.patch('taches.management.commands.lancer_worker.close_old_connections')
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.appels = []
         self.echecs = []
         self._registre = dict(services._REGISTRE)
@@ -132,6 +137,79 @@ class FileDeTachesTests(TestCase):
             etat=Tache.Etat.EN_COURS, verrouille_le=timezone.now(),
         )
         self.assertEqual(services.reprendre_taches_bloquees(), 0)
+
+    def test_idle_worker_releases_resources_once(self):
+        liberations = []
+        anciennes = list(services._LIBERATIONS)
+        services._LIBERATIONS.clear()
+        self.addCleanup(lambda: (services._LIBERATIONS.clear(),
+                                 services._LIBERATIONS.extend(anciennes)))
+        services.enregistrer_liberation(lambda: liberations.append(1))
+        self._enregistrer(lambda parametres: self.appels.append(parametres))
+        services.enfiler('essai', {'n': 1})
+        sortie = StringIO()
+        call_command('lancer_worker', '--une-fois', '--liberer-apres', '0', stdout=sortie)
+        self.assertEqual(self.appels, [{'n': 1}])
+        self.assertEqual(liberations, [1])
+        self.assertIn('Ressources libérées', sortie.getvalue())
+
+    def test_worker_without_work_does_not_release(self):
+        liberations = []
+        anciennes = list(services._LIBERATIONS)
+        services._LIBERATIONS.clear()
+        self.addCleanup(lambda: (services._LIBERATIONS.clear(),
+                                 services._LIBERATIONS.extend(anciennes)))
+        services.enregistrer_liberation(lambda: liberations.append(1))
+        call_command('lancer_worker', '--une-fois', '--liberer-apres', '0', stdout=StringIO())
+        self.assertEqual(liberations, [])
+
+    def test_knowledge_registers_embedding_release(self):
+        from knowledge.embeddings import reset_embedding_provider_cache
+        self.assertIn(reset_embedding_provider_cache, services._LIBERATIONS)
+
+    def test_integrated_worker_disabled_by_default(self):
+        from django.test import override_settings
+        from taches import integre
+
+        with override_settings(M2_WORKER_INTEGRE=False):
+            self.assertIsNone(integre.demarrer_worker_integre())
+
+    def test_integrated_worker_loop_processes_tasks_until_stopped(self):
+        import threading
+        from taches import integre
+
+        arret = threading.Event()
+
+        def traiter(parametres):
+            self.appels.append(parametres)
+            arret.set()  # stop the loop after the first task
+
+        self._enregistrer(traiter)
+        services.enfiler('essai', {'n': 1})
+        with mock.patch('taches.integre.close_old_connections'):
+            integre.boucle(arret, intervalle=0.01, worker='test')
+        self.assertEqual(self.appels, [{'n': 1}])
+        self.assertEqual(Tache.objects.get().etat, Tache.Etat.TERMINEE)
+
+    def test_integrated_worker_survives_unexpected_errors(self):
+        import threading
+        from taches import integre
+
+        arret = threading.Event()
+        appels = []
+
+        def executer(worker):
+            appels.append(worker)
+            if len(appels) == 1:
+                raise RuntimeError('base indisponible')
+            arret.set()
+
+        with mock.patch('taches.integre.close_old_connections'), \
+                mock.patch('taches.integre.services.executer_prochaine_tache', side_effect=executer), \
+                mock.patch('taches.integre.services.reprendre_taches_bloquees', return_value=0):
+            with self.assertLogs('taches.integre', level='ERROR'):
+                integre.boucle(arret, intervalle=0.01, worker='test')
+        self.assertEqual(len(appels), 2)
 
     def test_worker_command_once_processes_available_tasks(self):
         self._enregistrer(lambda parametres: self.appels.append(parametres))

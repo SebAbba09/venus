@@ -340,6 +340,25 @@ class DocumentUploadTests(DocumentManagementFixtures):
         self.assertContains(response, 'Traitement en échec')
         self.assertContains(response, 'vm-doc-etat--prete')
 
+    def test_document_list_query_count_does_not_grow_with_documents(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_login(self.doc_admin)
+
+        def count_queries():
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(reverse('knowledge:document-list'))
+            self.assertEqual(response.status_code, 200)
+            return len(ctx.captured_queries)
+
+        for _ in range(2):
+            self.make_version(self.make_doc())
+        with_two = count_queries()
+        for _ in range(8):
+            self.make_version(self.make_doc())
+        self.assertEqual(count_queries(), with_two)
+
     def test_rejected_upload_enqueues_nothing(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from taches.models import Tache

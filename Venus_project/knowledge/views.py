@@ -299,9 +299,12 @@ def document_detail(request, document_id):
 @_require_document_admin
 def document_list(request):
     """List all documents for the document administrator, with filters."""
-    documents = Document.objects.select_related('category', 'owner').prefetch_related(
-        'versions'
-    ).order_by('title')
+    # One query per relation, whatever the number of documents: versions are
+    # prefetched and the current one is picked in Python; the règlement link
+    # (Document.is_managed) is joined.
+    documents = Document.objects.select_related(
+        'category', 'owner', 'reglement_interieur',
+    ).prefetch_related('versions').order_by('title')
 
     # Optional filters
     status_filter = request.GET.get('status', '')
@@ -320,7 +323,7 @@ def document_list(request):
     doc_list = []
     masked_list = []
     for doc in documents:
-        current = doc.versions.order_by('-version_number').first()
+        current = max(doc.versions.all(), key=lambda v: v.version_number, default=None)
         masked = is_foreign_private(request.user, doc)
         if masked:
             shown_doc, shown_version = _masked_view_of(doc, current)

@@ -212,6 +212,11 @@ class Qwen3EmbeddingProvider:
             if self._model is not None:
                 return
 
+            # Loading the model while memory is short crashed the web server
+            # and PostgreSQL on the reference machine: refuse cleanly instead.
+            from .memoire import verifier_memoire_pour_chargement
+            verifier_memoire_pour_chargement('Qwen3-Embedding-0.6B')
+
             hf_home = self._cache_home()
             hub_cache = hf_home / 'hub'
             try:

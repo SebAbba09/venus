@@ -140,7 +140,11 @@ if _database_engine in ("sqlite", "django.db.backends.sqlite3"):
         }
     }
 elif _database_engine in ("postgres", "postgresql", "django.db.backends.postgresql"):
-    _database_required = ("DJANGO_DB_NAME", "DJANGO_DB_USER", "DJANGO_DB_PASSWORD")
+    # DJANGO_DB_PASSWORD is optional: when it is absent, libpq reads the
+    # password from the PostgreSQL password file (PGPASSFILE, or
+    # %APPDATA%\postgresql\pgpass.conf on Windows), so it never has to be
+    # written in .env.
+    _database_required = ("DJANGO_DB_NAME", "DJANGO_DB_USER")
     _database_missing = [name for name in _database_required if not os.environ.get(name)]
     if _database_missing:
         raise ImproperlyConfigured(
@@ -148,6 +152,12 @@ elif _database_engine in ("postgres", "postgresql", "django.db.backends.postgres
             + ", ".join(_database_missing)
         )
     _database_port = os.environ.get("DJANGO_DB_PORT", "5432")
+    try:
+        _database_conn_max_age = int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60"))
+    except ValueError as exc:
+        raise ImproperlyConfigured("DJANGO_DB_CONN_MAX_AGE must be an integer (seconds).") from exc
+    if _database_conn_max_age < 0:
+        raise ImproperlyConfigured("DJANGO_DB_CONN_MAX_AGE must be zero or positive.")
     if not _database_port.isdigit() or not 1 <= int(_database_port) <= 65535:
         raise ImproperlyConfigured("DJANGO_DB_PORT must be between 1 and 65535.")
     DATABASES = {
@@ -155,10 +165,15 @@ elif _database_engine in ("postgres", "postgresql", "django.db.backends.postgres
             "ENGINE": "django.db.backends.postgresql",
             "NAME": os.environ["DJANGO_DB_NAME"],
             "USER": os.environ["DJANGO_DB_USER"],
-            "PASSWORD": os.environ["DJANGO_DB_PASSWORD"],
+            "PASSWORD": os.environ.get("DJANGO_DB_PASSWORD", ""),
             "HOST": os.environ.get("DJANGO_DB_HOST") or "127.0.0.1",
             "PORT": _database_port,
             "OPTIONS": {"connect_timeout": 5},
+            # Opening a PostgreSQL connection costs about 35 ms here, more
+            # than rendering most pages: keep it open between requests and
+            # check it is still usable before reusing it.
+            "CONN_MAX_AGE": _database_conn_max_age,
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 else:
@@ -363,6 +378,14 @@ M2_EMBEDDING_PROVIDER = os.getenv(
 M2_EMBEDDING_DIMENSION = int(os.getenv('M2_EMBEDDING_DIMENSION', '8'))
 M2_EMBEDDING_DEVICE = os.getenv('M2_EMBEDDING_DEVICE', 'cpu').lower()
 M2_HF_HOME = os.getenv('M2_HF_HOME') or None
+# Load the embedding model when the web server starts (knowledge.prechargement).
+M2_PRECHARGER_EMBEDDINGS = os.getenv('M2_PRECHARGER_EMBEDDINGS', '').strip().lower() in ('1', 'true', 'oui', 'yes')
+# Memory (MB) that must be available before loading the Qwen3 model
+# (knowledge.memoire). Measured on 14/12/2026: loading takes about 2.8 GB of
+# commit memory; 4300 keeps 1.5 GB for the rest of the machine. 0 disables it.
+M2_MEMOIRE_MIN_CHARGEMENT_MO = int(os.getenv('M2_MEMOIRE_MIN_CHARGEMENT_MO', '4300'))
+# Process the task queue in a thread of the web server (taches.integre).
+M2_WORKER_INTEGRE = os.getenv('M2_WORKER_INTEGRE', '').strip().lower() in ('1', 'true', 'oui', 'yes')
 
 _M2_EMBEDDING_BATCH_SIZE_MAX = 64
 try:

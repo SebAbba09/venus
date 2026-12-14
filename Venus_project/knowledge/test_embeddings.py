@@ -87,6 +87,9 @@ class EmbeddingFactoryTests(SimpleTestCase):
         load.assert_not_called()
 
 
+# The real memory guard (knowledge.memoire) is tested in test_garde_memoire;
+# here the loaders are mocked, so the guard must not depend on this machine.
+@override_settings(M2_MEMOIRE_MIN_CHARGEMENT_MO=0)
 class QwenConfigurationTests(SimpleTestCase):
     def test_cache_precedence(self):
         with override_settings(M2_HF_HOME='C:/configured-hf'):

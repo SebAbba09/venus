@@ -7,6 +7,7 @@ Error policy:
 On a final failure the ``en_echec`` hook registered for the task type is
 called with the parameters and the error message.
 """
+import gc
 import logging
 import traceback
 from dataclasses import dataclass
@@ -37,11 +38,33 @@ class _Gestionnaire:
 
 
 _REGISTRE: dict[str, _Gestionnaire] = {}
+# Functions that free memory held between tasks (e.g. a loaded model); the
+# worker calls them once it has been idle for a while.
+_LIBERATIONS: list[Callable[[], None]] = []
 
 
 def enregistrer(type_tache, fonction, en_echec=None):
     """Declare the function that runs tasks of *type_tache*."""
     _REGISTRE[type_tache] = _Gestionnaire(fonction, en_echec)
+
+
+def enregistrer_liberation(fonction):
+    """Declare a function that frees memory when the worker is idle."""
+    if fonction not in _LIBERATIONS:
+        _LIBERATIONS.append(fonction)
+
+
+def liberer_ressources():
+    """Call every release function; return how many ran without error."""
+    reussies = 0
+    for fonction in list(_LIBERATIONS):
+        try:
+            fonction()
+            reussies += 1
+        except Exception:
+            logger.exception('Échec de la libération de ressources %r', fonction)
+    gc.collect()
+    return reussies
 
 
 def enfiler(type_tache, parametres):
