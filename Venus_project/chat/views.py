@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from django.db import transaction
 
+from .sources import enrichir_sources, grouper_sources
 from .models import AvisReponse, Conversation, Message
 from .rag import INSUFFICIENT_CONTEXT_MESSAGE, answer_with_retrieval
 from .services import GeneratorConfigurationError, get_generator
@@ -62,6 +63,8 @@ def conversation_view(request, conversation_id=None):
     if conversation_id is not None:
         conversation = get_object_or_404(Conversation, pk=conversation_id, user=request.user)
         messages_affiches = list(_messages_visibles(conversation))
+        for message in messages_affiches:
+            message.groupes_sources = grouper_sources(message.sources) if message.sources else []
     return render(
         request,
         "chat/conversation.html",
@@ -242,6 +245,7 @@ def message_view(request):
         response_model = outcome.response.model_name
         response_backend = outcome.response.backend
 
+    sources = enrichir_sources(outcome.sources or [])
     with transaction.atomic():
         if conversation is None:
             conversation = Conversation.objects.create(user=request.user)
@@ -254,7 +258,7 @@ def message_view(request):
             conversation=conversation,
             role=Message.Role.ASSISTANT,
             content=response_text,
-            sources=outcome.sources or [],
+            sources=sources,
         )
         # Most recent conversations first in the side list.
         if not conversation.titre:
@@ -270,7 +274,7 @@ def message_view(request):
             "response": response_text,
             "model": response_model,
             "backend": response_backend or "rag-abstention",
-            "sources": outcome.sources,
+            "sources": sources,
             "rag": {
                 "status": outcome.status,
                 "retrieved_count": outcome.retrieved_count,

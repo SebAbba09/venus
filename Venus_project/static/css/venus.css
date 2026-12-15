@@ -4481,9 +4481,6 @@ html {
 }
 
 @media (max-width: 699px) {
-  .vm-regl {
-    --regl-haut: 53px;
-  }
 
   .vm-regl-texte {
     font-size: 16px;
@@ -4554,4 +4551,243 @@ mark.vm-regl-trouve {
   display: grid;
   padding: 32px 0;
   place-items: center;
+}
+
+/* ==========================================================================
+   En-tête (15/12, v11).
+   Écran étroit : une seule barre (menu, logo, nom de la page, recherche,
+   nouvelle conversation), translucide, qui se cache quand on descend.
+   Grand écran : l'en-tête de page reste en haut et se resserre au défilement.
+   --vm-entete-h (mis à jour par venus-nav.js) = hauteur visible de l'en-tête.
+   ========================================================================== */
+
+.vm-entete-titre,
+.vm-entete-actions {
+  display: none;
+}
+
+html {
+  scroll-padding-top: calc(var(--vm-entete-h, 0px) + 20px);
+}
+
+@media (max-width: 699px) {
+  .vm-side,
+  html[data-volet="replie"] .vm-side {
+    top: 0;
+    min-height: 56px;
+    padding: 6px 8px;
+    border-bottom: 1px solid transparent;
+    background: transparent;
+    transition: top 0.22s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  /* Translucent background on a pseudo-element: a blur on the bar itself
+     would trap the drawer (a fixed child) inside the bar. */
+  .vm-side::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  }
+
+  html.vm-condense .vm-side {
+    border-bottom-color: var(--border);
+    box-shadow: 0 6px 18px rgb(16 24 40 / 7%);
+  }
+
+  html.vm-entete-cache .vm-side:not(.vm-side--ouvert) {
+    top: -64px;
+  }
+
+  .vm-side-top,
+  html[data-volet="replie"] .vm-side-top {
+    gap: 4px;
+  }
+
+  .vm-side-brand,
+  html[data-volet="replie"] .vm-side-brand {
+    flex: none;
+    padding: 2px;
+  }
+
+  .vm-side-brand-name,
+  html[data-volet="replie"] .vm-side-brand-name {
+    display: none;
+  }
+
+  .vm-entete-titre {
+    display: block;
+    min-width: 0;
+    flex: 1;
+    margin-left: 6px;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vm-entete-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+
+  /* Assistant: the header already shows the title and "new conversation". */
+  .vm-chat-topbar .vm-chat-titre,
+  .vm-chat-topbar #new-conversation {
+    display: none;
+  }
+
+  .vm-chat-topbar {
+    min-height: 0;
+    justify-content: flex-end;
+    padding-top: 6px;
+    padding-bottom: 0;
+  }
+
+  .vm-chat-topbar:not(:has(.vm-pill, form)) {
+    display: none;
+  }
+
+  .vm-chat-topbar .vm-chat-demo-banner {
+    margin-right: auto;
+  }
+}
+
+@media (min-width: 700px) {
+  .vm-app-band {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    width: 100%;
+    padding-inline: max(clamp(18px, 3vw, 40px), calc((100% - 1100px) / 2));
+    border-bottom: 1px solid transparent;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    transition: padding 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  html.vm-condense .vm-app-band {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    border-bottom-color: var(--border);
+    box-shadow: 0 6px 18px rgb(16 24 40 / 6%);
+  }
+
+  .vm-app-title {
+    transition: font-size 0.2s ease;
+  }
+
+  html.vm-condense .vm-app-title {
+    font-size: 18px;
+  }
+
+  html.vm-condense .vm-app-sous,
+  html.vm-condense .vm-app-lead {
+    display: none;
+  }
+
+  html.vm-condense .vm-app-band .vm-btn {
+    min-height: 34px;
+    padding-block: 5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vm-side,
+  .vm-app-band,
+  .vm-app-title {
+    transition: none;
+  }
+}
+
+/* Règlement : the sticky search bar and contents sit under the header. */
+.vm-regl {
+  --regl-haut: var(--vm-entete-h, 0px);
+}
+
+.vm-regl-nav {
+  transition: top 0.22s ease;
+}
+
+.vm-regl--large .vm-regl-nav {
+  top: calc(var(--vm-entete-h, 0px) + 16px);
+}
+
+.vm-regl--large .vm-regl-nav-colle {
+  max-height: calc(100vh - var(--vm-entete-h, 0px) - 32px);
+}
+
+.vm-regl--large .vm-regl-article {
+  scroll-margin-top: calc(var(--vm-entete-h, 0px) + 24px);
+}
+
+/* Narrow screens: on a page with its own big title, the small title of the
+   header only appears once that big title has scrolled away. */
+@media (max-width: 699px) {
+  .vm-entete-titre {
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  html:has(.vm-app-band):not(.vm-condense) .vm-entete-titre {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Sources de l'assistant (15/12, v12) : un lien par article du règlement. */
+.vm-chat-source-articles {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-chat-source-article {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.vm-chat-source-article:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.vm-chat-source-article span {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .vm-chat-source-article span {
+  color: color-mix(in srgb, var(--primary) 45%, #ffffff);
+}
+
+/* Anchors of the rules page: the header is already counted by the
+   scroll-padding of the page; only the sticky search bar is added here. */
+.vm-regl-article {
+  scroll-margin-top: 112px;
+}
+
+.vm-regl--large .vm-regl-article {
+  scroll-margin-top: 4px;
 }

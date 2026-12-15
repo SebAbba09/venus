@@ -89,9 +89,8 @@
     if (window.location.pathname !== url.pathname) {
       window.history.replaceState({}, "", url.pathname);
     }
-    const title = document.querySelector("[data-vm-titre]");
     const label = question.replace(/\s+/g, " ").slice(0, 120);
-    if (title) title.textContent = label;
+    document.querySelectorAll("[data-vm-titre]").forEach((title) => { title.textContent = label; });
     document.title = `${label.slice(0, 60)} — Venus — ESTM`;
     const list = document.querySelector("[data-vm-recentes]");
     if (!list || list.querySelector(`a[href="${url.pathname}"]`)) return;
@@ -291,6 +290,10 @@
     );
   }
 
+  function safeUrl(value) {
+    return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "";
+  }
+
   function documentDownloadUrl(documentId) {
     const url = new URL(app.dataset.documentDownloadUrl, window.location.href);
     if (!/\/0\/download\/?$/.test(url.pathname)) return null;
@@ -308,11 +311,19 @@
     const grouped = new Map();
     sources.forEach((source) => {
       if (!grouped.has(source.document_id)) {
-        grouped.set(source.document_id, {title: source.title, chunkIds: [], textMatch: false});
+        grouped.set(source.document_id, {
+          title: source.title, chunkIds: [], textMatch: false, url: safeUrl(source.url), articles: [],
+        });
       }
-      if (source.text_match === true) grouped.get(source.document_id).textMatch = true;
-      const chunkIds = grouped.get(source.document_id).chunkIds;
-      if (!chunkIds.includes(source.chunk_id)) chunkIds.push(source.chunk_id);
+      const entry = grouped.get(source.document_id);
+      if (source.text_match === true) entry.textMatch = true;
+      if (!entry.chunkIds.includes(source.chunk_id)) entry.chunkIds.push(source.chunk_id);
+      // Passage of the règlement: link to its article on the reading page.
+      const url = safeUrl(source.url);
+      if (Number.isInteger(source.article) && url &&
+          !entry.articles.some((a) => a.numero === source.article)) {
+        entry.articles.push({numero: source.article, titre: String(source.article_titre || ""), url});
+      }
     });
 
     const section = document.createElement("section");
@@ -338,27 +349,29 @@
         badge.textContent = "Correspondance textuelle avec la réponse";
         card.append(badge);
       }
-      const reference = document.createElement("p");
-      reference.className = "vm-chat-source-reference";
-      const passageCount = entry.chunkIds.length;
-      reference.textContent = `Réf. document ${documentId} · ${passageCount} passage${passageCount > 1 ? "s" : ""}`;
-
-      const passages = document.createElement("ul");
-      passages.className = "vm-chat-passage-list";
-      entry.chunkIds.forEach((chunkId) => {
-        const passage = document.createElement("li");
-        passage.textContent = `Passage ${chunkId}`;
-        passages.append(passage);
-      });
-
-      card.append(cardTitle, reference, passages);
-      const downloadUrl = documentDownloadUrl(documentId);
-      if (downloadUrl) {
+      card.append(cardTitle);
+      if (entry.articles.length) {
+        entry.articles.sort((a, b) => a.numero - b.numero);
+        const articles = document.createElement("ul");
+        articles.className = "vm-chat-source-articles";
+        entry.articles.forEach((article) => {
+          const item = document.createElement("li");
+          const link = document.createElement("a");
+          link.className = "vm-chat-source-article";
+          link.href = article.url;
+          const numero = document.createElement("span");
+          numero.textContent = `Article ${article.numero}`;
+          link.append(numero, document.createTextNode(article.titre));
+          item.append(link);
+          articles.append(item);
+        });
+        card.append(articles);
+      } else {
         const link = document.createElement("a");
         link.className = "vm-chat-source-link";
-        link.href = downloadUrl;
-        link.textContent = "Consulter le document";
-        card.append(link);
+        link.href = entry.url || documentDownloadUrl(documentId) || "#";
+        link.textContent = entry.url ? "Aperçu du document" : "Consulter le document";
+        if (entry.url || documentDownloadUrl(documentId)) card.append(link);
       }
       list.append(card);
     });

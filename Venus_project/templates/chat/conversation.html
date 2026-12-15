@@ -66,11 +66,18 @@
                 <section class="vm-chat-sources" aria-label="Sources consultées">
                   <h4 class="vm-chat-sources-heading">Sources</h4>
                   <ul class="vm-chat-source-list">
-                    {% regroup message.sources by title as par_document %}
-                    {% for groupe in par_document %}
+                    {% for groupe in message.groupes_sources %}
                       <li class="vm-chat-source-card">
-                        <h5>{{ groupe.grouper }}</h5>
-                        <a class="vm-chat-source-link" href="{% url 'knowledge:document-download' groupe.list.0.document_id %}">Consulter le document</a>
+                        <h5>{{ groupe.titre }}</h5>
+                        {% if groupe.articles %}
+                          <ul class="vm-chat-source-articles">
+                            {% for article in groupe.articles %}
+                              <li><a class="vm-chat-source-article" href="{{ article.url }}"><span>Article {{ article.numero }}</span>{{ article.titre }}</a></li>
+                            {% endfor %}
+                          </ul>
+                        {% elif groupe.url %}
+                          <a class="vm-chat-source-link" href="{{ groupe.url }}">Aperçu du document</a>
+                        {% endif %}
                       </li>
                     {% endfor %}
                   </ul>

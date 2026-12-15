@@ -82,9 +82,23 @@ def _reglement_docx(dossier, dernier_article='Tout étudiant cumulant 3 absences
     docx.add_paragraph('Article 3 : Assiduité')
     docx.add_paragraph(dernier_article)
     docx.add_paragraph('Visa du Directeur des Études')
+    # Same content, same bytes: fixed dates in the document and in the zip, so
+    # that generating it twice gives the same SHA-256 (the loader compares it).
+    docx.core_properties.created = docx.core_properties.modified = datetime.datetime(2026, 1, 1)
     chemin = Path(dossier) / _FICHIER_REGLEMENT
     docx.save(chemin)
+    _figer_dates_zip(chemin)
     return chemin
+
+
+def _figer_dates_zip(chemin):
+    import zipfile
+    with zipfile.ZipFile(chemin) as archive:
+        entrees = [(info.filename, archive.read(info.filename)) for info in archive.infolist()]
+    with zipfile.ZipFile(chemin, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for nom, contenu in entrees:
+            archive.writestr(zipfile.ZipInfo(nom, date_time=(2026, 1, 1, 0, 0, 0)), contenu,
+                             compress_type=zipfile.ZIP_DEFLATED)
 
 
 def _traiter_file():
@@ -686,6 +700,46 @@ class ReglementLectureTests(TestCase):
         page = self._page()
         self.assertContains(page, 'DE-2027-020')
         self.assertNotContains(page, 'DE-2027-021')
+
+
+class SourcesVersReglementTests(TestCase):
+    """Sources of the assistant lead to the article read (15/12/2026)."""
+
+    def setUp(self):
+        self.student = _user('sr_student', STUDENT_GROUP)
+        self.reglement = _charger_reglement()
+        self.article = self.reglement.articles.get(numero=3)
+
+    def _source(self, **valeurs):
+        source = {'document_id': self.reglement.document_id, 'chunk_id': self.article.chunk_id,
+                  'title': 'Règlement intérieur', 'score': 0.9}
+        source.update(valeurs)
+        return source
+
+    def test_reglement_passage_links_to_its_article(self):
+        from chat.sources import enrichir_sources
+        [source] = enrichir_sources([self._source()])
+        self.assertEqual(source['article'], 3)
+        self.assertEqual(source['article_titre'], self.article.titre)
+        self.assertEqual(source['url'], reverse('direction:reglement') + '#article-3')
+
+    def test_other_document_links_to_its_preview(self):
+        from chat.sources import enrichir_sources
+        [source] = enrichir_sources([self._source(document_id=42, chunk_id=987654)])
+        self.assertEqual(source['url'], reverse('knowledge:document-apercu', args=[42]))
+        self.assertNotIn('article', source)
+
+    def test_saved_answer_shows_the_article_link(self):
+        from chat.models import Conversation, Message
+        conversation = Conversation.objects.create(user=self.student, titre='Assiduité')
+        Message.objects.create(conversation=conversation, role=Message.Role.USER, content='Assiduité ?')
+        Message.objects.create(conversation=conversation, role=Message.Role.ASSISTANT,
+                               content='Voir l’article 3.', sources=[self._source()])
+        self.client.force_login(self.student)
+        page = self.client.get(reverse('chat:conversation-ouvrir', args=[conversation.pk]))
+        self.assertContains(page, reverse('direction:reglement') + '#article-3')
+        self.assertContains(page, 'Article 3')
+        self.assertNotContains(page, 'Passage ')
 
 
 class PagesGestionTests(TestCase):

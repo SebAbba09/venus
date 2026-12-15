@@ -35,6 +35,63 @@
     if (requete.matches) ouvrir(false);
   });
 
+  // Header (15/12/2026): "condensed" once the page is scrolled, hidden while
+  // going down on narrow screens and back when going up; its visible height
+  // is published as --vm-entete-h for the elements that stick under it.
+  var racineDoc = document.documentElement;
+  var etroit = window.matchMedia("(max-width: 699px)");
+  var bande = document.querySelector(".vm-app-band");
+  var dernierY = window.scrollY;
+  var condense = false;
+  var cache = false;
+  var enAttente = false;
+
+  function hauteurEntete() {
+    var h = 0;
+    if (etroit.matches) {
+      h = cache ? 0 : menu.offsetHeight;
+    } else if (bande) {
+      h = bande.offsetHeight;
+    }
+    racineDoc.style.setProperty("--vm-entete-h", h + "px");
+  }
+
+  function surDefilement() {
+    enAttente = false;
+    var y = Math.max(window.scrollY, 0);
+    // Hysteresis, so that the shrinking header never makes the page jump back.
+    if (!condense && y > 48) condense = true;
+    else if (condense && y < 4) condense = false;
+    racineDoc.classList.toggle("vm-condense", condense);
+
+    var menuOuvert = bouton.getAttribute("aria-expanded") === "true";
+    var dansEntete = menu.contains(document.activeElement) && document.activeElement !== document.body;
+    if (!etroit.matches || menuOuvert || y < 80) {
+      cache = false;
+    } else if (y > dernierY + 6 && !dansEntete) {
+      cache = true;
+    } else if (y < dernierY - 6) {
+      cache = false;
+    }
+    racineDoc.classList.toggle("vm-entete-cache", cache);
+    dernierY = y;
+    hauteurEntete();
+  }
+
+  window.addEventListener("scroll", function () {
+    if (!enAttente) {
+      enAttente = true;
+      window.requestAnimationFrame(surDefilement);
+    }
+  }, { passive: true });
+  etroit.addEventListener("change", surDefilement);
+  if (window.ResizeObserver) {
+    var observateur = new ResizeObserver(hauteurEntete);
+    observateur.observe(menu);
+    if (bande) observateur.observe(bande);
+  }
+  surDefilement();
+
   // Wide screens: fold the panel into an icon rail, remembered in this browser.
   var replier = menu.querySelector("[data-vm-replier]");
   function etatReplie(replie) {

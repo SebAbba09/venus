@@ -144,6 +144,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'direction.context_processors.roles',
                 'Venus_project.context_processors.statiques',
+                'Venus_project.context_processors.navigation',
                 'chat.context_processors.conversations_recentes',
             ],
         },

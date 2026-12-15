@@ -8,15 +8,21 @@
 {% with nom_vue=request.resolver_match.url_name espace=request.resolver_match.namespace %}
 <aside class="vm-side" id="vm-side" aria-label="Navigation de Venus">
   <div class="vm-side-top">
-    <a class="vm-side-brand" href="{% url 'chat:conversation' %}" title="Venus">
+    <button type="button" class="vm-side-toggle" aria-controls="vm-side-panneau" aria-expanded="false" aria-label="Ouvrir le menu">
+      {% include "partials/icone.html" with nom="menu" %}
+    </button>
+    <a class="vm-side-brand" href="{% url 'chat:conversation' %}" title="Venus — accueil">
       <span class="vm-side-brand-mark" aria-hidden="true">V</span>
       <span class="vm-side-brand-name">Venus</span>
     </a>
+    {# Narrow screens: name of the page and two shortcuts. #}
+    <span class="vm-entete-titre" {% if espace == 'chat' and nom_vue != 'recherche' %}data-vm-titre{% endif %}>{% if espace == 'chat' and nom_vue != 'recherche' %}{% if conversation %}{{ conversation.titre }}{% else %}Nouvelle conversation{% endif %}{% else %}{{ vm_titre_page|default:"Venus" }}{% endif %}</span>
+    <div class="vm-entete-actions">
+      <a class="vm-icon-btn" href="{% url 'chat:recherche' %}" aria-label="Rechercher une conversation" title="Rechercher une conversation">{% include "partials/icone.html" with nom="chercher" %}</a>
+      <a class="vm-icon-btn" href="{% url 'chat:conversation' %}" aria-label="Nouvelle conversation" title="Nouvelle conversation">{% include "partials/icone.html" with nom="nouvelle" %}</a>
+    </div>
     <button type="button" class="vm-side-fold" data-vm-replier aria-label="Replier le volet" title="Replier le volet">
       {% include "partials/icone.html" with nom="replier" %}
-    </button>
-    <button type="button" class="vm-side-toggle" aria-controls="vm-side-panneau" aria-expanded="false" aria-label="Ouvrir le menu">
-      {% include "partials/icone.html" with nom="menu" %}
     </button>
   </div>
 
