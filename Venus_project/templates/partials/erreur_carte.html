@@ -1,0 +1,10 @@
+{% comment %}Error card (403, 404, reserved page): code, title, reason, way back.{% endcomment %}
+<section class="vm-otp-carte vm-erreur-carte" aria-labelledby="erreur-titre">
+  <span class="vm-otp-icone vm-erreur-icone" aria-hidden="true">{% include "partials/icone.html" with nom=icone|default:"alerte" %}</span>
+  <p class="vm-erreur-code">Erreur {{ code }}</p>
+  <h1 id="erreur-titre">{{ titre }}</h1>
+  <p class="vm-otp-texte">{{ texte }}</p>
+  {% if raison %}<p class="vm-erreur-raison">{{ raison }}</p>{% endif %}
+  <a class="vm-otp-valider vm-erreur-bouton" href="{% url 'chat:conversation' %}">Retour à l’assistant</a>
+  <a class="vm-otp-retour" href="{% url 'direction:informations' %}">Informations de l’école</a>
+</section>

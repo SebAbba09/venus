@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Mot de passe oublié — Venus{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  {% include "partials/auth_accueil.html" with titre="Pas de panique !" texte="Indiquez l’adresse e-mail de votre compte : vous recevrez un lien pour choisir un nouveau mot de passe." %}
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      <h1 class="vm-auth-title" id="vm-auth-title">Mot de passe oublié</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+      <p class="vm-auth-intro">Le lien reçu par e-mail est valable une heure.</p>
+
+      <form class="vm-auth-form" method="post">
+        {% csrf_token %}
+        {% if limite %}<div class="vm-auth-nonfield-errors" role="alert"><p>{{ limite }}</p></div>{% endif %}
+        <div class="vm-auth-field{% if form.email.errors %} vm-auth-field--invalid{% endif %}">
+          <label class="vm-auth-label" for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+          <div class="vm-auth-control">{{ form.email }}</div>
+          {% if form.email.errors %}
+            <ul class="vm-auth-errors" role="alert">{% for error in form.email.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+        <button class="vm-auth-submit" type="submit">Recevoir le lien</button>
+      </form>
+
+      <div class="vm-auth-support">
+        <nav class="vm-auth-links" aria-label="Retour">
+          <a href="{% url 'users:login' %}">Revenir à la connexion</a>
+        </nav>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}

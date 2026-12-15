@@ -1,6 +1,12 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordResetForm,
+    SetPasswordForm,
+    UserCreationForm,
+)
 
+from . import securite
 from .models import User
 
 
@@ -17,7 +23,62 @@ class LoginForm(AuthenticationForm):
         fields = ("username", "password")
 
 
-class InscriptionForm(UserCreationForm):
+_MESSAGES_MOT_DE_PASSE = {
+    'password_too_short': 'Ce mot de passe est trop court : 12 caractères au minimum.',
+    'password_too_similar': 'Ce mot de passe ressemble trop à vos informations personnelles.',
+    'password_too_common': 'Ce mot de passe est trop courant : choisissez-en un autre.',
+    'password_entirely_numeric': 'Ce mot de passe ne peut pas contenir que des chiffres.',
+    'password_mismatch': 'Les deux mots de passe ne correspondent pas.',
+}
+
+
+class MessagesMotDePasseFr:
+    """Django runs here in English: password errors are given in French."""
+
+    def full_clean(self):
+        super().full_clean()
+        if not self._errors:
+            return
+        for champ, erreurs in list(self._errors.as_data().items()):
+            self._errors[champ] = self.error_class([
+                forms.ValidationError(_MESSAGES_MOT_DE_PASSE[e.code], code=e.code)
+                if e.code in _MESSAGES_MOT_DE_PASSE else e
+                for e in erreurs
+            ])
+
+
+class FormulaireMotDePasseOublie(PasswordResetForm):
+    email = forms.EmailField(
+        label='Adresse e-mail du compte', max_length=254,
+        widget=forms.EmailInput(attrs={'autocomplete': 'email', 'autofocus': True}),
+    )
+
+    def send_mail(self, subject_template_name, email_template_name, context,
+                  from_email, to_email, html_email_template_name=None):
+        if not securite.reinitialisation_par_email_autorisee(to_email):
+            securite.logger.warning('reinitialisation_ignoree user_id=%s (trop de demandes)',
+                                    context['user'].pk)
+            return
+        try:
+            super().send_mail(subject_template_name, email_template_name, context,
+                              from_email, to_email, html_email_template_name)
+        except Exception as exc:  # the page must not reveal or crash on an SMTP error
+            securite.logger.error('envoi_reinitialisation_echoue user_id=%s erreur=%s',
+                                  context['user'].pk, exc.__class__.__name__)
+            return
+        securite.logger.info('reinitialisation_envoyee user_id=%s', context['user'].pk)
+
+
+class FormulaireNouveauMotDePasse(MessagesMotDePasseFr, SetPasswordForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['new_password1'].label = 'Nouveau mot de passe'
+        self.fields['new_password1'].help_text = '12 caractères au minimum.'
+        self.fields['new_password2'].label = 'Confirmation du mot de passe'
+        self.fields['new_password2'].help_text = ''
+
+
+class InscriptionForm(MessagesMotDePasseFr, UserCreationForm):
     """Public sign-up (option A, 14/12/2026).
 
     The account is created inactive, without any group and without staff or

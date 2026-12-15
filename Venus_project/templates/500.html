@@ -1,0 +1,24 @@
+<!doctype html>
+{% comment %}Rendered without any context when the site fails: no tag that could fail too.{% endcomment %}
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Erreur — Venus</title>
+  <link rel="stylesheet" href="/static/css/venus.css">
+</head>
+<body class="vm-body vm-body--otp">
+  <main class="vm-otp-page">
+    <header class="vm-otp-haut">
+      <a class="vm-otp-marque" href="/"><span class="vm-otp-v" aria-hidden="true">V</span>Venus <span>· ESTM</span></a>
+    </header>
+    <section class="vm-otp-carte vm-erreur-carte" aria-labelledby="erreur-titre">
+      <p class="vm-erreur-code">Erreur 500</p>
+      <h1 id="erreur-titre">Un problème est survenu</h1>
+      <p class="vm-otp-texte">Venus n’a pas pu terminer cette action. Réessayez dans un instant ; si le problème continue, prévenez l’administration de l’ESTM.</p>
+      <a class="vm-otp-valider vm-erreur-bouton" href="/">Revenir à l’accueil</a>
+    </section>
+  </main>
+</body>
+</html>

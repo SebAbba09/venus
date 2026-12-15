@@ -8,9 +8,9 @@ and only assigns the six roles below.
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
-from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -46,7 +46,7 @@ def peut_gerer_membres(user):
 def _reserve(view_fn):
     def wrapper(request, *args, **kwargs):
         if not peut_gerer_membres(request.user):
-            return HttpResponseForbidden('Page réservée aux administrateurs des comptes.')
+            raise PermissionDenied('Page réservée aux administrateurs des comptes.')
         return view_fn(request, *args, **kwargs)
     wrapper.__name__ = view_fn.__name__
     return login_required(wrapper)

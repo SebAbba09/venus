@@ -1,0 +1,9 @@
+{% autoescape off %}Bonjour {{ user.get_full_name|default:user.get_username }},
+
+Vous avez demandé à changer le mot de passe de votre compte Venus M2 (identifiant : {{ user.get_username }}).
+Ouvrez ce lien pour en choisir un nouveau ; il est valable une heure et ne sert qu’une fois :
+
+{{ protocol }}://{{ domain }}{% url 'users:mdp-nouveau' uidb64=uid token=token %}
+
+Si vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.
+{% endautoescape %}

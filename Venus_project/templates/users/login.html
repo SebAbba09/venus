@@ -55,6 +55,9 @@
             {% if field.help_text %}
               <p class="vm-auth-help">{{ field.help_text }}</p>
             {% endif %}
+            {% if field.name == "password" %}
+              <a class="vm-auth-oubli" href="{% url 'users:mdp-oublie' %}">Mot de passe oublié ?</a>
+            {% endif %}
             {% if field.errors %}
               <ul class="vm-auth-errors" id="{{ field.auto_id }}_error" role="alert">
                 {% for error in field.errors %}

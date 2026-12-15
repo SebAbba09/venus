@@ -293,6 +293,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
 
+# Forgotten password: the e-mailed link is valid one hour (and only once).
+PASSWORD_RESET_TIMEOUT = 3600
+
 LANGUAGE_CODE = 'en-us'
 
 TIME_ZONE = 'UTC'

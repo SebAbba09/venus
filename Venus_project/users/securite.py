@@ -238,15 +238,15 @@ MAX_INSCRIPTIONS_PAR_IP = 5
 MAX_INSCRIPTIONS_GLOBAL = 30
 
 
-def _compter(cle, maximum):
-    """Fixed one-minute window; True while the count stays within the maximum."""
-    fenetre = int(time.time() // 60)
-    cle = f'vm_limite:{cle}:{fenetre}'
-    cache.add(cle, 0, timeout=120)
+def _compter(cle, maximum, duree=60):
+    """Fixed window of `duree` seconds; True while the count stays within the maximum."""
+    fenetre = int(time.time() // duree)
+    cle = f'vm_limite:{cle}:{duree}:{fenetre}'
+    cache.add(cle, 0, timeout=duree * 2)
     try:
         total = cache.incr(cle)
     except ValueError:  # expired between add and incr
-        cache.set(cle, 1, timeout=120)
+        cache.set(cle, 1, timeout=duree * 2)
         total = 1
     return total <= maximum
 
@@ -258,3 +258,40 @@ def inscription_autorisee(adresse_ip):
         logger.warning('inscriptions_limitees ip=%s', adresse_ip)
         return False
     return True
+
+
+# --- Forgotten password (15/12/2026) ----------------------------------------------
+# Requests per minute from one address; e-mails per quarter of an hour to one
+# mailbox (beyond it the request is silently ignored, so nothing is revealed).
+MAX_REINITIALISATIONS_PAR_IP = 5
+MAX_REINITIALISATIONS_PAR_EMAIL = 3
+DUREE_LIMITE_EMAIL = 15 * 60
+
+
+def reinitialisation_autorisee(adresse_ip):
+    if not _compter(f'mdp:ip:{adresse_ip}', MAX_REINITIALISATIONS_PAR_IP):
+        logger.warning('reinitialisations_limitees ip=%s', adresse_ip)
+        return False
+    return True
+
+
+def reinitialisation_par_email_autorisee(email):
+    empreinte = hashlib.sha256((email or '').strip().lower().encode()).hexdigest()[:24]
+    return _compter(f'mdp:email:{empreinte}', MAX_REINITIALISATIONS_PAR_EMAIL, DUREE_LIMITE_EMAIL)
+
+
+def notifier_mot_de_passe_modifie(user, adresse_ip):
+    """Tell the user that their password was just changed by the e-mailed link."""
+    moment = timezone.localtime().strftime('%d/%m/%Y à %H:%M')
+    send_mail(
+        subject='Votre mot de passe Venus a été modifié',
+        message=(
+            f'Bonjour {user.get_full_name() or user.get_username()},\n\n'
+            f'Le mot de passe de votre compte Venus M2 a été modifié le {moment}'
+            f'{f" depuis l’adresse {adresse_ip}" if adresse_ip else ""}.\n'
+            'Si ce n’est pas vous, prévenez immédiatement l’administration de l’ESTM.\n'
+        ),
+        from_email=None,
+        recipient_list=[user.email],
+        fail_silently=True,
+    )

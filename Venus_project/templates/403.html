@@ -1,0 +1,5 @@
+{% extends "erreur.html" %}
+{% block title %}Accès réservé — Venus{% endblock %}
+{% block carte %}
+  {% include "partials/erreur_carte.html" with code="403" icone="alerte" titre="Accès réservé" texte="Votre compte n’a pas accès à cette page. Si vous pensez devoir y accéder, adressez-vous à l’administration de l’ESTM." raison=exception %}
+{% endblock %}

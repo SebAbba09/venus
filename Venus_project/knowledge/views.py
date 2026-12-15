@@ -8,7 +8,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
+from django.core.exceptions import PermissionDenied
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -77,9 +78,7 @@ def _require_document_admin(view_fn):
             from django.shortcuts import redirect as _redirect
             return _redirect('users:login')
         if not is_document_administrator(request.user):
-            return HttpResponseForbidden(
-                'Accès réservé aux Administrateurs documentaires.'
-            )
+            raise PermissionDenied('Accès réservé aux Administrateurs documentaires.')
         return view_fn(request, *args, **kwargs)
     wrapper.__name__ = view_fn.__name__
     wrapper.__doc__ = view_fn.__doc__
@@ -483,7 +482,7 @@ def _lifecycle_action(request, document_id, new_status, refused_prefix, success_
     if not request.user.is_authenticated:
         return redirect('users:login')
     if not is_document_administrator(request.user):
-        return HttpResponseForbidden('Accès réservé aux Administrateurs documentaires.')
+        raise PermissionDenied('Accès réservé aux Administrateurs documentaires.')
 
     document = get_object_or_404(Document, pk=document_id)
     label = document_label_for(request.user, document)
@@ -746,7 +745,7 @@ def _require_peut_televerser(view_fn):
         if not request.user.is_authenticated:
             return redirect('users:login')
         if not peut_televerser(request.user):
-            return HttpResponseForbidden('Téléversement réservé aux membres du personnel de l’établissement.')
+            raise PermissionDenied('Téléversement réservé aux membres du personnel de l’établissement.')
         return view_fn(request, *args, **kwargs)
     wrapper.__name__ = view_fn.__name__
     wrapper.__doc__ = view_fn.__doc__

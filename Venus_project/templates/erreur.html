@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% comment %}Frame of the 403 and 404 pages (the 500 page stands alone).{% endcomment %}
+{% block body_class %}vm-body vm-body--otp{% endblock %}
+
+{% block content %}
+<main class="vm-otp-page">
+  <header class="vm-otp-haut">
+    <a class="vm-otp-marque" href="{% url 'chat:conversation' %}"><span class="vm-otp-v" aria-hidden="true">V</span>Venus <span>· ESTM</span></a>
+  </header>
+  {% block carte %}{% endblock %}
+</main>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Mot de passe modifié — Venus{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  {% include "partials/auth_accueil.html" with titre="C’est fait !" texte="Votre nouveau mot de passe est enregistré. Un e-mail de confirmation vous a été envoyé." %}
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      <h1 class="vm-auth-title" id="vm-auth-title">Mot de passe modifié</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+      <p class="vm-auth-intro" role="status">Vous pouvez vous connecter avec votre nouveau mot de passe.</p>
+      <a class="vm-auth-submit" href="{% url 'users:login' %}">Se connecter</a>
+    </div>
+  </section>
+</main>
+{% endblock %}

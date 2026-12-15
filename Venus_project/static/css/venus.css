@@ -4505,3 +4505,53 @@ mark.vm-regl-trouve {
   background: color-mix(in srgb, #f2c14e 55%, transparent);
   color: inherit;
 }
+
+.vm-auth-oubli {
+  justify-self: end;
+  margin-top: -2px;
+  color: rgb(255 255 255 / 80%);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.vm-auth-oubli:hover {
+  color: #fff;
+}
+
+/* Pages d'erreur 403, 404, 500 (15/12, v10) : même carte que l'écran du code. */
+.vm-erreur-carte {
+  gap: 12px;
+}
+
+.vm-erreur-icone {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.vm-erreur-code {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vm-erreur-raison {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.vm-erreur-bouton {
+  margin-top: 6px;
+}
+
+.vm-erreur-dans-app {
+  display: grid;
+  padding: 32px 0;
+  place-items: center;
+}

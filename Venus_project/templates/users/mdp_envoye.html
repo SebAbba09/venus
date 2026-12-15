@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}E-mail envoyé — Venus{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  {% include "partials/auth_accueil.html" with titre="Regardez vos e-mails" texte="Le lien vous permet de choisir un nouveau mot de passe, puis de vous reconnecter normalement." %}
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      <h1 class="vm-auth-title" id="vm-auth-title">Demande envoyée</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+      <p class="vm-auth-intro" role="status">
+        Si cette adresse correspond à un compte actif, un e-mail vient de lui être envoyé avec un lien valable une heure.
+        Pensez à regarder dans les courriers indésirables.
+      </p>
+      <a class="vm-auth-submit" href="{% url 'users:login' %}">Revenir à la connexion</a>
+    </div>
+  </section>
+</main>
+{% endblock %}

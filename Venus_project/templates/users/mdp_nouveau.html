@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Nouveau mot de passe — Venus{% endblock %}
+{% block body_class %}vm-body vm-body--auth{% endblock %}
+
+{% block content %}
+<main class="vm-auth-page">
+  {% include "partials/auth_accueil.html" with titre="Nouveau départ" texte="Choisissez un mot de passe long, que vous n’utilisez nulle part ailleurs." %}
+
+  <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
+    <div class="vm-auth-content">
+      {% if validlink %}
+        <h1 class="vm-auth-title" id="vm-auth-title">Nouveau mot de passe</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+        <form class="vm-auth-form" method="post">
+          {% csrf_token %}
+          {% for field in form %}
+            <div class="vm-auth-field{% if field.errors %} vm-auth-field--invalid{% endif %}">
+              <label class="vm-auth-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              <div class="vm-auth-control">{{ field }}</div>
+              {% if field.help_text %}<p class="vm-auth-help">{{ field.help_text }}</p>{% endif %}
+              {% if field.errors %}
+                <ul class="vm-auth-errors" role="alert">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+              {% endif %}
+            </div>
+          {% endfor %}
+          <button class="vm-auth-submit" type="submit">Enregistrer le mot de passe</button>
+        </form>
+      {% else %}
+        <h1 class="vm-auth-title" id="vm-auth-title">Lien expiré</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+        <p class="vm-auth-intro" role="alert">Ce lien a déjà servi ou a dépassé une heure. Demandez-en un nouveau.</p>
+        <a class="vm-auth-submit" href="{% url 'users:mdp-oublie' %}">Demander un nouveau lien</a>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-auth.js' %}?v={{ vm_v }}" defer></script>
+{% endblock %}

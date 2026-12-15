@@ -1,0 +1,5 @@
+{% extends "erreur.html" %}
+{% block title %}Page introuvable — Venus{% endblock %}
+{% block carte %}
+  {% include "partials/erreur_carte.html" with code="404" icone="chercher" titre="Page introuvable" texte="Cette adresse ne correspond à aucune page de Venus : le lien est peut-être ancien ou mal recopié." %}
+{% endblock %}
