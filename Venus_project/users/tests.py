@@ -1,6 +1,6 @@
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from knowledge.access import DIRECTION_GROUP, STAFF_GROUP, STUDENT_GROUP
 from django.urls import NoReverseMatch, reverse
@@ -156,6 +156,7 @@ class ActivationAdminTests(TestCase):
             self.assertIn(name, actions)
 
 
+@override_settings(M2_DOUBLE_AUTH=True)  # these tests check the e-mailed code
 class AuthenticationTests(TestCase):
     """login/logout continuent de fonctionner normalement."""
 
@@ -165,11 +166,15 @@ class AuthenticationTests(TestCase):
         )
 
     def test_login_with_valid_credentials_redirects(self):
+        # Since 15/12/2026 the password leads to the e-mailed code (mandatory
+        # double authentication, users.test_securite_connexion).
+        self.user.email = "alice@estm.sn"
+        self.user.save()
         response = self.client.post(
             reverse("users:login"),
             {"username": "alice", "password": "A secure password 123!"},
         )
-        self.assertRedirects(response, reverse("chat:conversation"))
+        self.assertRedirects(response, reverse("users:verification"), fetch_redirect_response=False)
 
     def test_login_with_invalid_credentials_stays_on_login(self):
         response = self.client.post(
@@ -192,6 +197,7 @@ class AuthenticationTests(TestCase):
         self.assertNotEqual(self.user.password, "A secure password 123!")
 
 
+@override_settings(M2_DOUBLE_AUTH=True)  # these tests check the e-mailed code
 class AdminRegistrationTests(TestCase):
     """Le modèle User est disponible dans Django Admin."""
 
@@ -206,13 +212,46 @@ class AdminRegistrationTests(TestCase):
 
     def test_admin_created_user_can_login(self):
         """Un utilisateur créé programmatiquement (comme le ferait l'admin) peut se connecter."""
-        admin_created = User.objects.create_user(
+        from django.core import mail
+        import re
+        User.objects.create_user(
             username="bob_admin_created",
             password="SecurePass456!",
+            email="bob@estm.sn",
         )
-        response = self.client.post(
+        self.client.post(
             reverse("users:login"),
             {"username": "bob_admin_created", "password": "SecurePass456!"},
         )
-        self.assertRedirects(response, reverse("chat:conversation"))
-        self.assertEqual(response.wsgi_request.user, admin_created)
+        code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+        response = self.client.post(reverse("users:verification"), {"code": code})
+        self.assertRedirects(response, reverse("chat:conversation"), fetch_redirect_response=False)
+        self.assertEqual(self.client.session["_auth_user_id"],
+                         str(User.objects.get(username="bob_admin_created").pk))
+
+
+class AffichageMotDePasseTests(TestCase):
+    """The password fields get an eye button (static/js/venus-auth.js)."""
+
+    def test_login_and_signup_pages_load_the_password_toggle(self):
+        for nom in ('users:login', 'users:inscription'):
+            with self.subTest(page=nom):
+                reponse = self.client.get(reverse(nom))
+                self.assertContains(reponse, 'js/venus-auth.js')
+                self.assertContains(reponse, 'type="password"')
+
+
+class PasDeJavascriptEnLigneTests(TestCase):
+    """The Content-Security-Policy blocks onclick=/onchange= attributes: none may remain."""
+
+    def test_templates_have_no_inline_event_handlers(self):
+        import re
+        from pathlib import Path
+        from django.conf import settings
+
+        fautifs = []
+        for gabarit in Path(settings.BASE_DIR, "templates").rglob("*.html"):
+            for numero, ligne in enumerate(gabarit.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"\son[a-z]+\s*=", ligne):
+                    fautifs.append(f"{gabarit.name}:{numero}")
+        self.assertEqual(fautifs, [])

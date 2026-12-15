@@ -1,36 +1,21 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}Connexion — Venus M2 | ESTM{% endblock %}
+{% block title %}Connexion — Venus{% endblock %}
 {% block body_class %}vm-body vm-body--auth{% endblock %}
 
 {% block content %}
 <main class="vm-auth-page">
-  <section class="vm-auth-editorial" aria-labelledby="vm-auth-editorial-title">
-    <a class="vm-auth-brand" href="https://www.estm.sn/">
-      <span class="vm-auth-brand-estm">ESTM</span>
-      <span class="vm-auth-brand-product">Venus M2 · Assistant documentaire</span>
-    </a>
-
-    <div class="vm-auth-message">
-      <p class="vm-auth-eyebrow">École supérieure de technologie et de management</p>
-      <h1 class="vm-auth-heading" id="vm-auth-editorial-title">Le savoir de l’institution, à portée de question.</h1>
-      <span class="vm-auth-accent" aria-hidden="true"></span>
-      <p class="vm-auth-description">
-        Venus M2 accompagne les étudiants et les équipes de l’ESTM dans l’accès aux ressources et aux informations de l’établissement.
-      </p>
-    </div>
-
-    <div class="vm-auth-editorial-footer">
-      <span class="vm-auth-footer-mark" aria-hidden="true"></span>
-      <span>Un espace numérique au service de la communauté ESTM</span>
-    </div>
-  </section>
+  {% include "partials/auth_accueil.html" with titre="Bienvenue !" texte="L’assistant de l’ESTM répond à vos questions sur le règlement, les décisions et la vie de l’école." %}
 
   <section class="vm-auth-panel" aria-labelledby="vm-auth-title">
     <div class="vm-auth-content">
-      <p class="vm-auth-form-eyebrow">Espace Venus M2</p>
-      <h2 class="vm-auth-title" id="vm-auth-title">Ravi de vous retrouver.</h2>
-      <p class="vm-auth-intro">Connectez-vous avec les identifiants de votre compte institutionnel.</p>
+      <h1 class="vm-auth-title" id="vm-auth-title">Connexion</h1><span class="vm-auth-trait" aria-hidden="true"></span>
+      {% if double_auth %}
+        <p class="vm-auth-intro">Un code de vérification vous sera ensuite envoyé par e-mail.</p>
+      {% else %}
+        <p class="vm-auth-mode-test">Mode test : le code par e-mail est désactivé sur cet ordinateur.</p>
+      {% endif %}
 
       {% if messages %}
         <ul class="vm-auth-messages" role="status" aria-live="polite">
@@ -42,8 +27,11 @@
 
       <form class="vm-auth-form" method="post">
         {% csrf_token %}
+        <input type="hidden" name="next" value="{{ suite }}">
 
-        {% if form.non_field_errors %}
+        {% if blocage %}
+          <div class="vm-auth-nonfield-errors" role="alert"><p>{{ blocage }}</p></div>
+        {% elif form.non_field_errors %}
           <div class="vm-auth-nonfield-errors" role="alert">
             {{ form.non_field_errors }}
           </div>
@@ -81,16 +69,15 @@
       </form>
 
       <div class="vm-auth-support">
-        <p class="vm-auth-support-note">
-          Pas encore de compte ? Créez-le ici : il sera activé par l’administration de l’ESTM, qui vous attribuera votre rôle. Pour rejoindre l’établissement, consultez la procédure de préinscription.
-        </p>
         <nav class="vm-auth-links" aria-label="Liens institutionnels">
           <a href="{% url 'users:inscription' %}">Créer un compte</a>
-          <a href="https://candidat.estm.sn/">Préinscription à l’ESTM</a>
-          <a href="https://www.estm.sn/">Site officiel de l’ESTM</a>
         </nav>
       </div>
     </div>
   </section>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-auth.js' %}?v={{ vm_v }}" defer></script>
 {% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Vérification — Venus{% endblock %}
+{% block body_class %}vm-body vm-body--otp{% endblock %}
+
+{% block content %}
+<main class="vm-otp-page">
+  <header class="vm-otp-haut">
+    <span class="vm-otp-marque"><span class="vm-otp-v" aria-hidden="true">V</span>Venus <span>· ESTM</span></span>
+  </header>
+
+  {# Decorations, in the ESTM colours. #}
+  <svg class="vm-otp-deco vm-otp-deco--vague-g" viewBox="0 0 120 40" aria-hidden="true" focusable="false"><path d="M4 30c14-26 28-26 40-8s26 18 40-6 24-10 32 4"/></svg>
+  <svg class="vm-otp-deco vm-otp-deco--vague-d" viewBox="0 0 120 40" aria-hidden="true" focusable="false"><path d="M4 24c12-16 24-16 34 0s22 14 34-4 24-16 40 6"/><circle cx="84" cy="8" r="3"/><circle cx="104" cy="36" r="3"/></svg>
+  <svg class="vm-otp-deco vm-otp-deco--carte" viewBox="0 0 56 40" aria-hidden="true" focusable="false"><rect x="3" y="3" width="50" height="34" rx="5"/><path d="M12 16h32M12 24h22"/></svg>
+  <span class="vm-otp-deco vm-otp-points vm-otp-points--1" aria-hidden="true"></span>
+  <span class="vm-otp-deco vm-otp-points vm-otp-points--2" aria-hidden="true"></span>
+  <span class="vm-otp-deco vm-otp-points vm-otp-points--3" aria-hidden="true"></span>
+
+  <section class="vm-otp-carte" aria-labelledby="otp-titre">
+    <span class="vm-otp-icone" aria-hidden="true">{% include "partials/icone.html" with nom="courriel" %}</span>
+    <h1 id="otp-titre">Saisissez le code</h1>
+    <p class="vm-otp-texte">
+      Nous avons envoyé un code à 6 chiffres à <strong>{{ email_masque }}</strong>.
+      Saisissez-le ci-dessous pour confirmer votre identité.
+    </p>
+
+    {% if envoi_echoue %}
+      <p class="vm-otp-alerte" role="alert">
+        L’e-mail n’a pas pu être envoyé. Réessayez avec « Renvoyer le code » ; si cela continue, prévenez l’administration de l’ESTM.
+      </p>
+    {% endif %}
+    {% if messages %}
+      <ul class="vm-otp-messages" role="status" aria-live="polite">
+        {% for message in messages %}
+          <li class="vm-otp-message--{{ message.tags|default:'info' }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    <form class="vm-otp-form" method="post" data-otp{% if form.code.errors %} data-otp-erreur{% endif %}>
+      {% csrf_token %}
+      <div class="vm-otp-source">
+        <label class="vm-auth-label" for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+        {{ form.code }}
+      </div>
+      <div class="vm-otp-cases{% if form.code.errors %} vm-otp-cases--erreur{% endif %}" role="group" aria-label="Code à 6 chiffres" data-otp-cases hidden>
+        {% for n in "123456" %}
+          <input class="vm-otp-case" type="text" inputmode="numeric"
+                 aria-label="Chiffre {{ n }} sur 6" autocomplete="{% if forloop.first %}one-time-code{% else %}off{% endif %}" data-otp-case>
+        {% endfor %}
+      </div>
+      {% if form.code.errors %}
+        <ul class="vm-otp-erreurs" role="alert">
+          {% for error in form.code.errors %}<li>{{ error }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      <p class="vm-otp-expire" data-otp-expire="{{ secondes_restantes }}">
+        {% if secondes_restantes %}Le code expire dans <strong data-otp-compteur>{{ compteur }}</strong>{% else %}Le code a expiré : demandez-en un nouveau.{% endif %}
+      </p>
+      <button class="vm-otp-valider" type="submit">Vérifier le code</button>
+    </form>
+
+    <a class="vm-otp-retour" href="{% url 'users:login' %}">{% include "partials/icone.html" with nom="retour" %}<span>Retour</span></a>
+
+    {% if renvois_restants %}
+      <form method="post" class="vm-otp-renvoi" data-otp-renvoi="{{ renvoi_dans }}">
+        {% csrf_token %}
+        <input type="hidden" name="renvoyer" value="1">
+        Vous n’avez rien reçu ?
+        <button type="submit" class="vm-otp-lien" data-otp-renvoi-bouton>Renvoyer le code</button>
+        <span class="vm-otp-attente" data-otp-attente{% if not renvoi_dans %} hidden{% endif %}>dans <span data-otp-attente-s>{{ renvoi_dans }}</span> s</span>
+      </form>
+    {% else %}
+      <p class="vm-otp-renvoi">Plus de renvoi possible : <a class="vm-otp-lien" href="{% url 'users:login' %}">recommencez la connexion</a>.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-otp.js' %}?v={{ vm_v }}" defer></script>
+{% endblock %}

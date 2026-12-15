@@ -1,0 +1,80 @@
+{% extends "knowledge/base.html" %}
+{% load direction_fr %}
+{% block title %}Validation des envois — Venus M2{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <div>
+      <h1 class="vm-app-title">Validation des envois</h1>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+{% if en_attente %}
+  {% for envoi in en_attente %}
+    <article class="vm-card vm-review" aria-labelledby="envoi-{{ envoi.pk }}">
+      <header class="vm-card-head">
+        <div>
+          <h2 id="envoi-{{ envoi.pk }}">{{ envoi.document.title }}</h2>
+          <p class="vm-list-meta">Proposé par {{ envoi.soumis_par.get_full_name|default:envoi.soumis_par.get_username }} le {{ envoi.soumis_le|date_heure_fr }}</p>
+        </div>
+        <a class="vm-btn vm-btn--ghost vm-btn--small" href="{% url 'knowledge:document-apercu' envoi.document.pk %}">{% include "partials/icone.html" with nom="apercu" %}<span>Aperçu</span></a>
+      </header>
+      {% if envoi.document.description %}<p class="vm-list-text">{{ envoi.document.description }}</p>{% endif %}
+      {% with version=envoi.document.current_version %}
+        {% if version %}<p class="vm-list-meta">Fichier : {{ version.original_filename }} · préparation : {{ version.get_etat_traitement_display }}</p>{% endif %}
+      {% endwith %}
+
+      <form method="post" action="{% url 'knowledge:valider' envoi.pk %}" class="vm-form vm-review-form">
+        {% csrf_token %}
+        <fieldset class="vm-fieldset">
+          <legend>Classement</legend>
+          {% for valeur, libelle in form.fields.classement.choices %}
+            <label class="vm-choice"><input type="radio" name="classement" value="{{ valeur }}"{% if forloop.first %} checked{% endif %}> {{ libelle }}</label>
+          {% endfor %}
+        </fieldset>
+        <fieldset class="vm-fieldset">
+          <legend>Qui peut le consulter</legend>
+          {% for valeur, libelle in form.fields.acces.choices %}
+            <label class="vm-choice"><input type="radio" name="acces" value="{{ valeur }}"{% if forloop.first %} checked{% endif %}> {{ libelle }}</label>
+          {% endfor %}
+        </fieldset>
+        <div class="vm-field">
+          <label for="motif-{{ envoi.pk }}">Motif du refus (montré à l’auteur)</label>
+          <input type="text" id="motif-{{ envoi.pk }}" name="motif" maxlength="1000" placeholder="Obligatoire seulement pour refuser">
+        </div>
+        <div class="vm-card-actions">
+          <button type="submit" name="decision" value="publier" class="vm-btn vm-btn--primary">Publier</button>
+          <button type="submit" name="decision" value="refuser" class="vm-btn vm-btn--danger">Refuser</button>
+        </div>
+      </form>
+    </article>
+  {% endfor %}
+{% else %}
+  <section class="vm-card vm-empty">
+    {% include "partials/icone.html" with nom="validation" %}
+    <p>Aucun envoi en attente : tout est à jour.</p>
+  </section>
+{% endif %}
+
+{% if traites %}
+  <section class="vm-card" aria-labelledby="titre-traites">
+    <header class="vm-card-head"><h2 id="titre-traites">Traités récemment</h2></header>
+    <ul class="vm-list">
+      {% for envoi in traites %}
+        <li class="vm-list-item">
+          <div class="vm-list-body">
+            <p class="vm-list-title">{{ envoi.document.title }}</p>
+            <p class="vm-list-meta">{{ envoi.get_statut_display }} par {{ envoi.traite_par.get_username|default:"—" }} le {{ envoi.traite_le|date_heure_fr }}{% if envoi.document.status == 'active' %} · {{ envoi.document.get_nature_display }}{% endif %}</p>
+            {% if envoi.motif_refus %}<p class="vm-list-text">Motif : {{ envoi.motif_refus }}</p>{% endif %}
+          </div>
+          <span class="vm-badge {% if envoi.statut == 'publie' %}vm-badge--green{% else %}vm-badge--red{% endif %}">{{ envoi.get_statut_display }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+{% endblock %}

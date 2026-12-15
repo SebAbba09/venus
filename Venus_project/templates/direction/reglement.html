@@ -1,41 +1,112 @@
 {% extends "direction/base.html" %}
+{% load static %}
 {% block title %}Règlement intérieur{% endblock %}
 
-{% block page_content %}
-<section class="vm-doc-panel vm-doc-panel--hero">
-  <div class="vm-doc-panel-header">
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
     <div>
-      <p class="vm-doc-eyebrow">Texte de référence</p>
-      <h1>Règlement intérieur</h1>
+      <h1 class="vm-app-title">Règlement intérieur</h1>
+      {% if reglement %}
+        <p class="vm-app-sous">{{ reglement.intitule_version|capfirst }} · {{ sections|length }} titres · {{ nb_articles }} articles · {{ minutes_lecture }} min de lecture</p>
+      {% endif %}
     </div>
     {% if reglement %}
-      <a href="{% url 'knowledge:document-download' reglement.document_id %}" class="vm-doc-button vm-doc-button--primary">Télécharger le fichier Word</a>
+      <div class="vm-app-band-actions">
+        <a href="{% url 'knowledge:document-download' reglement.document_id %}" class="vm-btn vm-btn--ghost vm-btn--small">{% include "partials/icone.html" with nom="telecharger" %}<span>Fichier Word</span></a>
+      </div>
     {% endif %}
   </div>
-  {% if reglement %}
-    <p class="vm-info-notice">
-      {{ reglement.document.title }}. Texte chargé depuis le corpus de l’école et non modifiable dans l’application.
-      {% if 'projet' in reglement.intitule_version %}Il s’agit d’une version de travail : elle ne vaut pas confirmation des règles en vigueur.{% endif %}
-    </p>
-  {% endif %}
-</section>
+</header>
+{% endblock %}
 
+{% block page_content %}
 {% if reglement %}
-  {% for section in sections %}
-    <section class="vm-doc-panel">
-      <h2 class="vm-info-section-title">{{ section.titre }}</h2>
-      {% for article in section.articles %}
-        <article class="vm-info-article" id="article-{{ article.numero }}">
-          <h3>Article {{ article.numero }} : {{ article.titre }}</h3>
-          <p class="vm-info-text">{{ article.texte }}</p>
-        </article>
-      {% endfor %}
-    </section>
-  {% endfor %}
-  {% if reglement.visa %}<p class="vm-doc-help-text">{{ reglement.visa }}</p>{% endif %}
+<div class="vm-regl-progression" aria-hidden="true"><span data-regl-progression></span></div>
+
+<div class="vm-regl" data-regl>
+  <aside class="vm-regl-nav" aria-label="Sommaire et recherche">
+    <div class="vm-regl-nav-colle">
+      <div class="vm-search vm-search--compact vm-regl-recherche">
+        <span class="vm-search-icon" aria-hidden="true">{% include "partials/icone.html" with nom="chercher" %}</span>
+        <label class="vm-chat-sr-only" for="regl-recherche">Rechercher dans le règlement</label>
+        <input type="search" id="regl-recherche" placeholder="Rechercher un mot…" autocomplete="off" data-regl-recherche>
+      </div>
+      <p class="vm-regl-compte" data-regl-compte role="status" aria-live="polite"></p>
+
+      <details class="vm-regl-sommaire-bloc" open data-regl-sommaire>
+        <summary>Sommaire <span>· {{ sections|length }} titres</span></summary>
+        <nav aria-label="Sommaire du règlement">
+          <ol class="vm-regl-sommaire">
+            {% for section in sections %}
+              <li class="vm-regl-sommaire-titre" data-regl-lien-section="section-{{ forloop.counter }}">
+                <a href="#section-{{ forloop.counter }}">{% if section.numero %}<span class="vm-regl-num">{{ section.numero }}</span>{% endif %}<span>{{ section.libelle }}</span></a>
+                <ol class="vm-regl-sommaire-articles">
+                  {% for article in section.articles %}
+                    <li data-regl-lien-article="article-{{ article.numero }}"><a href="#article-{{ article.numero }}"><span class="vm-regl-num-art">{{ article.numero }}</span>{{ article.titre }}</a></li>
+                  {% endfor %}
+                </ol>
+              </li>
+            {% endfor %}
+          </ol>
+        </nav>
+      </details>
+    </div>
+  </aside>
+
+  <div class="vm-regl-texte" lang="fr">
+    {% if 'projet' in reglement.intitule_version %}
+      <p class="vm-regl-projet">{% include "partials/icone.html" with nom="info" %}<span>Il s’agit d’une version de travail : elle ne vaut pas confirmation des règles en vigueur.</span></p>
+    {% endif %}
+
+    {% for section in sections %}
+      <section class="vm-regl-section" id="section-{{ forloop.counter }}" aria-labelledby="section-{{ forloop.counter }}-titre" data-regl-section>
+        <header class="vm-regl-section-tete">
+          {% if section.numero %}<span class="vm-regl-surtitre">Titre {{ section.numero }}</span>{% endif %}
+          <h2 id="section-{{ forloop.counter }}-titre">{{ section.libelle }}</h2>
+        </header>
+        {% for article in section.articles %}
+          <article class="vm-regl-article" id="article-{{ article.numero }}" data-regl-article>
+            <h3>
+              <a class="vm-regl-ancre" href="#article-{{ article.numero }}" title="Lien vers l’article {{ article.numero }}">Article {{ article.numero }}</a>
+              <span class="vm-regl-article-titre">{{ article.titre }}</span>
+            </h3>
+            {% for bloc in article.blocs %}
+              {% if bloc.type == 'liste' %}
+                <ul class="vm-regl-liste">{% for item in bloc.items %}<li>{{ item }}</li>{% endfor %}</ul>
+              {% else %}
+                <p>{{ bloc.texte }}</p>
+              {% endif %}
+            {% endfor %}
+            {% if article.decisions_liees %}
+              <ul class="vm-regl-decisions" aria-label="Décisions liées à l’article {{ article.numero }}">
+                {% for d in article.decisions_liees %}
+                  <li>{% include "partials/icone.html" with nom="decision" %}<span>Précisé par la décision <a class="vm-link" href="{% url 'direction:informations' %}">{{ d.reference }}</a> : {{ d.titre }}</span></li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </section>
+    {% endfor %}
+
+    <div class="vm-empty" data-regl-vide hidden>
+      {% include "partials/icone.html" with nom="chercher" %}
+      <p>Aucun article ne contient ce mot.</p>
+    </div>
+
+    {% if reglement.visa %}<p class="vm-regl-visa">{{ reglement.visa }}</p>{% endif %}
+  </div>
+</div>
+
+<button type="button" class="vm-regl-haut" data-regl-haut hidden aria-label="Revenir en haut du règlement" title="Haut de page">{% include "partials/icone.html" with nom="chevron" %}</button>
 {% else %}
-  <section class="vm-doc-panel vm-doc-panel--empty">
+  <section class="vm-card vm-empty">
     <p>Le règlement intérieur n’est pas encore chargé ou n’est pas accessible à votre compte.</p>
   </section>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if reglement %}<script src="{% static 'js/venus-reglement.js' %}?v={{ vm_v }}" defer></script>{% endif %}
 {% endblock %}

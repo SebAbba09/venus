@@ -5,6 +5,13 @@ from .models import User
 
 
 class LoginForm(AuthenticationForm):
+    # Same message for a wrong password, an unknown or an inactive account:
+    # nothing tells which accounts exist.
+    error_messages = {
+        "invalid_login": "Identifiant ou mot de passe incorrect.",
+        "inactive": "Identifiant ou mot de passe incorrect.",
+    }
+
     class Meta:
         model = User
         fields = ("username", "password")
@@ -44,3 +51,17 @@ class InscriptionForm(UserCreationForm):
             user.save()
             user.groups.clear()
         return user
+
+
+class CodeConnexionForm(forms.Form):
+    """Second step of the login: the 6-digit code received by e-mail."""
+
+    code = forms.RegexField(
+        label='Code reçu par e-mail',
+        regex=r'^\s*\d{6}\s*$',
+        error_messages={'invalid': 'Le code contient 6 chiffres.'},
+        widget=forms.TextInput(attrs={
+            'inputmode': 'numeric', 'autocomplete': 'one-time-code', 'maxlength': '6',
+            'pattern': '[0-9]{6}', 'autofocus': True,
+        }),
+    )

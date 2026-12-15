@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib import request as urlrequest
+from urllib.error import URLError
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -15,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 class GeneratorConfigurationError(ImproperlyConfigured):
     """Raised when the selected generator configuration is invalid."""
+
+
+class GeneratorUnavailableError(RuntimeError):
+    """Raised when the generation server cannot produce an answer."""
 
 
 @dataclass
@@ -182,6 +189,11 @@ def apply_abstention_marker(text, marker):
        so that it is reported as insufficient_context and not as an answer.
     """
     if isinstance(marker, str) and marker and marker in text:
+        return marker
+    # The 8-bit model sometimes drops the brackets: the bare name (a word no real
+    # answer contains) is the same abstention.
+    bare_marker = marker.strip("[]") if isinstance(marker, str) else ""
+    if len(bare_marker) >= 8 and re.search(rf"\b{re.escape(bare_marker)}\b", text):
         return marker
     if isinstance(marker, str) and marker and _REFUSAL_OPENING.match(text.strip()):
         return marker
@@ -362,11 +374,126 @@ class TransformersGenerator(TextGenerator):
         )
 
 
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# The Cloudflare tunnel of the remote access cuts a request after 100 seconds.
+_TUNNEL_TIMEOUT_SECONDS = 100
+
+
+class LlamaServerGenerator(TextGenerator):
+    """Qwen2.5-1.5B-Instruct (official 8-bit GGUF) served by llama.cpp.
+
+    The model runs in a separate ``llama-server`` process on this machine
+    (started by ouvrir_acces.ps1).  Venus sends it the same ChatML messages
+    as the transformers backend, with greedy decoding, over http on the
+    loopback interface only: documents and questions never leave the machine.
+    The 8-bit model needs about 2 GB instead of 6 GB for the float32 model.
+    """
+
+    backend_name = "llamacpp"
+    default_model_name = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+
+    def __init__(self, url=None, timeout=None):
+        self.url = str(url if url is not None else getattr(settings, "M2_LLAMACPP_URL", "") or "")
+        self.timeout = timeout if timeout is not None else getattr(settings, "M2_LLAMACPP_TIMEOUT", 90)
+        self.max_new_tokens = int(getattr(settings, "M2_GENERATOR_MAX_NEW_TOKENS", 256))
+        self.model_name = getattr(settings, "M2_MODEL_NAME", "") or self.default_model_name
+        self.endpoint = None
+
+    def validate_configuration(self):
+        parts = urlsplit(self.url.strip())
+        if parts.scheme != "http" or parts.hostname not in _LOOPBACK_HOSTS:
+            raise GeneratorConfigurationError(
+                "M2_LLAMACPP_URL must be an http address on this machine "
+                "(127.0.0.1 or localhost)."
+            )
+        try:
+            timeout = float(self.timeout)
+        except (TypeError, ValueError) as exc:
+            raise GeneratorConfigurationError("M2_LLAMACPP_TIMEOUT must be a number of seconds.") from exc
+        if not 0 < timeout < _TUNNEL_TIMEOUT_SECONDS:
+            raise GeneratorConfigurationError(
+                "M2_LLAMACPP_TIMEOUT must be above 0 and below 100 seconds "
+                "(the Cloudflare tunnel cuts longer requests)."
+            )
+        self.timeout = timeout
+        self.endpoint = f"http://{parts.netloc}/v1/chat/completions"
+        return self.endpoint
+
+    def generate(self, messages=None, context=None, **kwargs) -> GeneratedResponse:
+        grounding_required = bool(kwargs.get("grounding_required"))
+        marker = kwargs.get("abstention_marker") or DEFAULT_ABSTENTION_MARKER
+        chat_messages = build_chat_messages(
+            messages, context, grounding_required, marker
+        )
+        endpoint = self.validate_configuration()
+        payload = {
+            "messages": chat_messages,
+            "max_tokens": self.max_new_tokens,
+            # Greedy decoding, as do_sample=False for the transformers backend.
+            "temperature": 0,
+            "top_k": 1,
+            "top_p": 1.0,
+            "min_p": 0.0,
+            "repeat_penalty": 1.0,
+            "seed": 0,
+            "stream": False,
+            "cache_prompt": True,
+        }
+        http_request = urlrequest.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlrequest.urlopen(http_request, timeout=self.timeout) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            choice = body["choices"][0]
+            text = (choice["message"]["content"] or "").strip()
+        except (URLError, OSError, ValueError, KeyError, IndexError, TypeError,
+                AttributeError) as exc:
+            raise GeneratorUnavailableError(
+                "The local llama.cpp server did not return an answer."
+            ) from exc
+
+        generated_tokens = int((body.get("usage") or {}).get("completion_tokens") or 0)
+        truncated = choice.get("finish_reason") == "length"
+        if grounding_required:
+            text = remove_user_solicitations(text)
+            if truncated:
+                text = strip_dangling_list_marker(text)
+            text = apply_abstention_marker(text, marker)
+        return GeneratedResponse(
+            text=text,
+            model_name=self.model_name,
+            backend=self.backend_name,
+            sources=[],
+            metadata={
+                "messages_count": len(messages or []),
+                "context": bool(context),
+                "generated_tokens": generated_tokens,
+                "truncated": truncated,
+                "generator": {
+                    "backend": self.backend_name,
+                    "server": endpoint,
+                    "model_file": body.get("model"),
+                    "build": body.get("system_fingerprint"),
+                    "max_new_tokens": self.max_new_tokens,
+                    "decoding": "greedy",
+                },
+            },
+        )
+
+
 @lru_cache(maxsize=1)
 def get_generator():
     backend = getattr(settings, 'M2_GENERATOR_BACKEND', 'stub').strip().lower()
     if backend == 'transformers':
         generator = TransformersGenerator()
+        generator.validate_configuration()
+        return generator
+    if backend == 'llamacpp':
+        generator = LlamaServerGenerator()
         generator.validate_configuration()
         return generator
     if backend == 'stub':

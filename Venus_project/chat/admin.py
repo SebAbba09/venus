@@ -25,3 +25,18 @@ class ConversationAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+from .models import AvisReponse  # noqa: E402
+
+
+@admin.register(AvisReponse)
+class AvisReponseAdmin(admin.ModelAdmin):
+    """Quality follow-up of the answers: read only."""
+
+    list_display = ("message", "utile", "cree_le", "modifie_le")
+    list_filter = ("utile",)
+    readonly_fields = ("message", "utile", "cree_le", "modifie_le")
+
+    def has_add_permission(self, request):
+        return False

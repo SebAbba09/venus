@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% comment %}
+  Shared frame of the signed-in pages (15/12/2026): blue side menu, blue
+  header band, then the content on a tinted background.  A page overrides
+  « band » for a full header (crumb, title, lead, actions); otherwise a slim
+  band keeps the frame and the page keeps its own heading.
+{% endcomment %}
+{% block body_class %}vm-body vm-app-body{% endblock %}
+
+{% block content %}
+<div class="vm-app">
+  {% include "partials/vm_sidebar.html" %}
+  <div class="vm-app-main">
+    {% block band %}{% endblock %}
+    <main class="vm-app-content{% block content_class %}{% endblock %}">
+      {% block chiffres %}{% endblock %}
+      {% if messages %}
+        <ul class="vm-doc-messages" role="status" aria-live="polite">
+          {% for message in messages %}
+            <li class="vm-doc-message vm-doc-message--{{ message.tags|default:'info' }}">{{ message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% block page_content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

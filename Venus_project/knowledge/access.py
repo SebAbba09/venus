@@ -3,6 +3,7 @@ import logging
 from django.db.models import OuterRef, Q, QuerySet, Subquery
 
 from .models import (
+    CONSULTABLE_NATURES,
     ETATS_ELIGIBLES,
     IN_SCOPE_NATURES,
     Document,
@@ -41,6 +42,11 @@ def _in_group(user, *names):
 
 def is_document_administrator(user):
     return _in_group(user, DOCUMENT_ADMIN_GROUP)
+
+
+def peut_televerser(user):
+    """Members of staff (not students) may upload a document for validation."""
+    return _in_group(user, DOCUMENT_ADMIN_GROUP, *STAFF_LEVEL_GROUPS)
 
 
 def is_direction_des_etudes(user):
@@ -125,8 +131,9 @@ def can_view_document(user, document):
     if document.status != Document.Status.ACTIVE:
         return False
     # Documents outside the Direction des études scope are kept for archive
-    # only: ordinary users never read them.
-    if document.nature not in IN_SCOPE_NATURES:
+    # only: ordinary users never read them.  Validated uploads kept for
+    # consultation are readable like the corpus (never used by the assistant).
+    if document.nature not in CONSULTABLE_NATURES:
         return False
 
     if document.access_level == Document.AccessLevel.STUDENT:
@@ -142,12 +149,13 @@ def can_view_document(user, document):
     return False
 
 
-def visible_documents_for_user(user) -> QuerySet:
+def visible_documents_for_user(user, natures=IN_SCOPE_NATURES) -> QuerySet:
     # Only active documents of the Direction des études scope (règlement,
-    # décisions, événements) are ever visible to the assistant's readers.
+    # décisions, événements) are visible to the assistant's readers by
+    # default; ``natures`` widens it for the list of documents to consult.
     documents = Document.objects.filter(
         status=Document.Status.ACTIVE,
-        nature__in=IN_SCOPE_NATURES,
+        nature__in=natures,
     )
     if not _is_authenticated(user):
         return documents.none()

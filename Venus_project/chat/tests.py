@@ -609,6 +609,15 @@ class TestAbstentionNormalisation(SimpleTestCase):
             with self.subTest(text=text):
                 self.assertEqual(apply_abstention_marker(text, self.MARKER), self.MARKER)
 
+    def test_marker_without_brackets_becomes_marker(self):
+        from .services import apply_abstention_marker
+
+        # Observed on 15/12 with the 8-bit Qwen2.5 (llama.cpp): the brackets are dropped.
+        for text in ("INSUFFICIENT_CONTEXT", " INSUFFICIENT_CONTEXT.\n", "`INSUFFICIENT_CONTEXT`",
+                     "Réponse : INSUFFICIENT_CONTEXT"):
+            with self.subTest(text=text):
+                self.assertEqual(apply_abstention_marker(text, self.MARKER), self.MARKER)
+
     def test_real_answers_are_kept(self):
         from .services import apply_abstention_marker
 

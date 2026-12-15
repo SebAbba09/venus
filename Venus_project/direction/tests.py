@@ -615,7 +615,8 @@ class PagesConsultationTests(TestCase):
     def test_reglement_page_lists_articles_by_section(self):
         self.client.force_login(self.student)
         response = self.client.get(reverse('direction:reglement'))
-        self.assertContains(response, 'TITRE IV : ORGANISATION DE LA SCOLARITÉ')
+        self.assertContains(response, 'Titre IV')
+        self.assertContains(response, 'Organisation de la scolarité')
         self.assertContains(response, 'id="article-3"')
         self.assertContains(response, 'version de travail')
         self.assertContains(response, reverse('knowledge:document-download',
@@ -633,6 +634,60 @@ class PagesConsultationTests(TestCase):
 
 
 @override_settings(MEDIA_ROOT=_MEDIA)
+class ReglementLectureTests(TestCase):
+    """Reading layout of the règlement (15/12/2026): titles, lists, decisions."""
+
+    def setUp(self):
+        self.direction = _user('rl_dir', DIRECTION_GROUP)
+        self.student = _user('rl_student', STUDENT_GROUP)
+        self.reglement = _charger_reglement()
+
+    def _page(self):
+        self.client.force_login(self.student)
+        return self.client.get(reverse('direction:reglement'))
+
+    def test_titles_are_numbered_and_in_sentence_case(self):
+        page = self._page()
+        sections = page.context['sections']
+        self.assertEqual([s['numero'] for s in sections], ['I', 'IV'])
+        self.assertEqual(sections[1]['libelle'], 'Organisation de la scolarité')
+        self.assertContains(page, 'id="section-2"')
+        self.assertContains(page, 'id="article-3"')
+        self.assertEqual(page.context['nb_articles'], 3)
+        self.assertGreaterEqual(page.context['minutes_lecture'], 1)
+        self.assertContains(page, 'js/venus-reglement.js')
+
+    def test_lines_after_a_colon_become_a_list(self):
+        from direction.views import _blocs
+        blocs = _blocs('Les sanctions peuvent inclure :\nUn avertissement ;\n'
+                       'Une exclusion temporaire ;\nOu toute autre mesure.\nTexte qui suit.')
+        self.assertEqual([b['type'] for b in blocs], ['p', 'liste', 'p'])
+        self.assertEqual(blocs[1]['items'],
+                         ['Un avertissement ;', 'Une exclusion temporaire ;', 'Ou toute autre mesure.'])
+
+    def test_ordinary_paragraphs_stay_paragraphs(self):
+        from direction.views import _blocs
+        blocs = _blocs('Premier paragraphe.\nLa tolérance s’établit comme suit : 30 mn pour 3 h.')
+        self.assertEqual([b['type'] for b in blocs], ['p', 'p'])
+
+    def test_the_text_itself_is_never_changed(self):
+        from direction.views import _blocs
+        texte = 'Intro :\nA ;\nB.\nSuite.'
+        lignes = []
+        for bloc in _blocs(texte):
+            lignes += bloc['items'] if bloc['type'] == 'liste' else [bloc['texte']]
+        self.assertEqual(lignes, texte.splitlines())
+
+    def test_published_decision_is_shown_under_its_article(self):
+        article = self.reglement.articles.get(numero=2)
+        publiee = _decision(reference='DE-2027-020', titre='Frais précisés', article_reglement=article)
+        services.publier_decision(self.direction, publiee)
+        _decision(reference='DE-2027-021', titre='Brouillon caché', article_reglement=article)
+        page = self._page()
+        self.assertContains(page, 'DE-2027-020')
+        self.assertNotContains(page, 'DE-2027-021')
+
+
 class PagesGestionTests(TestCase):
     def setUp(self):
         self.direction = _user('pg_dir', DIRECTION_GROUP)

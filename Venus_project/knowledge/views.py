@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -18,12 +18,14 @@ from .access import (
     can_view_document,
     is_document_administrator,
     is_foreign_private,
+    peut_televerser,
     record_document_event,
     visible_documents_for_user,
 )
-from .models import Category, Document, DocumentAccessAudit, DocumentVersion
+from .models import Category, Document, DocumentAccessAudit, DocumentVersion, Televersement
 from .publication import change_document_status
 from .traitement import enfiler_preparation
+from .services import extract_document_text
 
 
 def document_label_for(user, document):
@@ -592,3 +594,258 @@ def document_download(request, document_id):
         filename=current_version.original_filename or Path(file_path).name,
     )
     return response
+
+
+# ---------------------------------------------------------------------------
+# Preview before download (15/12/2026): PDF pages as images, text otherwise.
+# Same access rule as the download; nothing is stored, nothing is framed.
+# ---------------------------------------------------------------------------
+
+APERCU_PAGES_MAX = 5
+APERCU_TEXTE_MAX = 8000
+
+
+def _version_visible(request, document_id, action='preview'):
+    """Current version of a document the user may see, else 404 (audited)."""
+    document = Document.objects.filter(pk=document_id).first()
+    if document is None or not can_view_document(request.user, document):
+        record_document_event(request.user, document, action=action, result='denied')
+        raise Http404
+    version = document.versions.order_by('-version_number').first()
+    if version is None or not version.file:
+        raise Http404
+    try:
+        chemin = version.file.path
+    except Exception:
+        raise Http404
+    if not os.path.exists(chemin):
+        raise Http404
+    return document, version, chemin
+
+
+@login_required(login_url='users:login')
+@require_GET
+def document_apercu(request, document_id):
+    document, version, chemin = _version_visible(request, document_id)
+    record_document_event(request.user, document, action='preview', result='allowed')
+    extension = Path(chemin).suffix.lower()
+    nb_pages, sections, tronque, erreur = 0, [], False, ''
+    if extension == '.pdf':
+        try:
+            import fitz
+            with fitz.open(chemin) as pdf:
+                nb_pages = pdf.page_count
+        except Exception:
+            erreur = 'Ce PDF ne peut pas être affiché.'
+    else:
+        try:
+            longueur = 0
+            for partie in extract_document_text(chemin, extension):
+                reste = APERCU_TEXTE_MAX - longueur
+                if reste <= 0:
+                    tronque = True
+                    break
+                texte = partie['text']
+                if len(texte) > reste:
+                    texte, tronque = texte[:reste].rsplit(' ', 1)[0] + ' …', True
+                longueur += len(texte)
+                sections.append({'titre': partie.get('section') or '', 'texte': texte})
+        except Exception:
+            erreur = 'Le contenu de ce fichier ne peut pas être affiché.'
+    return render(request, 'knowledge/apercu.html', {
+        'document': document,
+        'version': version,
+        'type': extension.lstrip('.').upper(),
+        'nb_pages': nb_pages,
+        'pages': range(1, min(nb_pages, APERCU_PAGES_MAX) + 1),
+        'pages_restantes': max(nb_pages - APERCU_PAGES_MAX, 0),
+        'sections': sections,
+        'tronque': tronque,
+        'erreur': erreur,
+    })
+
+
+@login_required(login_url='users:login')
+@require_GET
+def document_apercu_page(request, document_id, page):
+    _document, _version, chemin = _version_visible(request, document_id)
+    if Path(chemin).suffix.lower() != '.pdf' or not 1 <= page <= APERCU_PAGES_MAX:
+        raise Http404
+    try:
+        import fitz
+        with fitz.open(chemin) as pdf:
+            if page > pdf.page_count:
+                raise Http404
+            image = pdf[page - 1].get_pixmap(dpi=110).tobytes('png')
+    except Http404:
+        raise
+    except Exception:
+        raise Http404
+    reponse = HttpResponse(image, content_type='image/png')
+    reponse['Cache-Control'] = 'private, max-age=300'
+    return reponse
+
+
+# ---------------------------------------------------------------------------
+# Upload by the staff, then validation by a document administrator (15/12/2026)
+# ---------------------------------------------------------------------------
+
+CATEGORIE_TELEVERSEMENTS = ('documents-televerses', 'Documents téléversés')
+
+
+class TeleversementForm(forms.Form):
+    titre = forms.CharField(label='Titre du document', max_length=250)
+    description = forms.CharField(
+        label='Description (facultatif)', required=False,
+        widget=forms.Textarea(attrs={'rows': 3}),
+        help_text='Ce que contient le document et à qui il s’adresse.',
+    )
+    fichier = forms.FileField(
+        label='Fichier', help_text='PDF, DOCX ou TXT, 10 Mio au maximum.',
+        widget=forms.ClearableFileInput(attrs={'accept': '.pdf,.docx,.txt'}),
+    )
+
+    def clean_fichier(self):
+        # Same checks as the administrators' upload (size, extension, magic bytes).
+        controle = DocumentVersionUploadForm(files={'file': self.cleaned_data['fichier']})
+        if not controle.is_valid():
+            raise forms.ValidationError(controle.errors['file'])
+        return controle.cleaned_data['file']
+
+
+class ValidationForm(forms.Form):
+    DECISIONS = (('publier', 'Publier'), ('refuser', 'Refuser'))
+    CLASSEMENTS = (
+        ('reference', 'Texte de référence : l’assistant peut s’en servir pour répondre'),
+        ('consultation', 'Document à consulter : téléchargeable, sans servir aux réponses'),
+    )
+    ACCES = (
+        (Document.AccessLevel.STUDENT, 'Étudiants et personnel'),
+        (Document.AccessLevel.STAFF, 'Personnel uniquement'),
+    )
+
+    decision = forms.ChoiceField(choices=DECISIONS)
+    classement = forms.ChoiceField(choices=CLASSEMENTS, required=False)
+    acces = forms.ChoiceField(choices=ACCES, required=False)
+    motif = forms.CharField(required=False, max_length=1000)
+
+    def clean(self):
+        donnees = super().clean()
+        if donnees.get('decision') == 'publier':
+            if not donnees.get('classement'):
+                self.add_error('classement', 'Choisissez le classement du document.')
+            if not donnees.get('acces'):
+                self.add_error('acces', 'Choisissez qui peut consulter le document.')
+        if donnees.get('decision') == 'refuser' and not (donnees.get('motif') or '').strip():
+            self.add_error('motif', 'Indiquez le motif du refus : il sera montré à l’auteur de l’envoi.')
+        return donnees
+
+
+def _require_peut_televerser(view_fn):
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect('users:login')
+        if not peut_televerser(request.user):
+            return HttpResponseForbidden('Téléversement réservé aux membres du personnel de l’établissement.')
+        return view_fn(request, *args, **kwargs)
+    wrapper.__name__ = view_fn.__name__
+    wrapper.__doc__ = view_fn.__doc__
+    return wrapper
+
+
+@_require_peut_televerser
+def televerser(request):
+    """Upload a document; it waits for the validation of a document administrator."""
+    if request.method == 'POST':
+        form = TeleversementForm(request.POST, request.FILES)
+        if form.is_valid():
+            slug, nom = CATEGORIE_TELEVERSEMENTS
+            categorie, _ = Category.objects.get_or_create(slug=slug, defaults={'name': nom})
+            fichier = form.cleaned_data['fichier']
+            with transaction.atomic():
+                document = Document.objects.create(
+                    title=form.cleaned_data['titre'],
+                    description=form.cleaned_data['description'],
+                    category=categorie,
+                    access_level=Document.AccessLevel.STAFF,
+                    status=Document.Status.DRAFT,
+                    nature=Document.Nature.HORS_PERIMETRE,
+                    created_by=request.user,
+                    owner=request.user,
+                )
+                version = DocumentVersion.objects.create(
+                    document=document,
+                    version_number=1,
+                    file=fichier,
+                    original_filename=fichier.name,
+                    uploaded_by=request.user,
+                    etat_traitement=DocumentVersion.EtatTraitement.RECUE,
+                )
+                Televersement.objects.create(document=document, soumis_par=request.user)
+                # Prepared in advance (task queue): published at once when validated.
+                enfiler_preparation(version)
+            record_document_event(request.user, document, action='televersement',
+                                  result=DocumentAccessAudit.Result.ALLOWED)
+            messages.success(
+                request,
+                f'« {document.title} » est envoyé. Un administrateur documentaire va le relire avant publication.',
+            )
+            return redirect('knowledge:televerser')
+    else:
+        form = TeleversementForm()
+    envois = list(Televersement.objects.filter(soumis_par=request.user)
+                  .select_related('document').prefetch_related('document__versions'))
+    for envoi in envois:
+        # File type badge of the list (PDF, DOCX, TXT).
+        premiere = min(envoi.document.versions.all(), key=lambda v: v.version_number, default=None)
+        envoi.extension = Path(premiere.original_filename).suffix.lstrip('.').upper() if premiere else ''
+    return render(request, 'knowledge/televerser.html', {'form': form, 'envois': envois})
+
+
+@_require_document_admin
+def validation(request):
+    """Uploads waiting for a decision, then the last ones processed."""
+    base = Televersement.objects.select_related('document', 'soumis_par', 'traite_par')
+    return render(request, 'knowledge/validation.html', {
+        'en_attente': base.filter(statut=Televersement.Statut.EN_ATTENTE).order_by('soumis_le'),
+        'traites': base.exclude(statut=Televersement.Statut.EN_ATTENTE).order_by('-traite_le')[:10],
+        'form': ValidationForm(),
+    })
+
+
+@require_POST
+@_require_document_admin
+def valider(request, televersement_id):
+    envoi = get_object_or_404(
+        Televersement.objects.select_related('document'),
+        pk=televersement_id, statut=Televersement.Statut.EN_ATTENTE,
+    )
+    document = envoi.document
+    form = ValidationForm(request.POST)
+    if not form.is_valid():
+        for erreurs in form.errors.values():
+            for erreur in erreurs:
+                messages.error(request, f'« {document.title} » : {erreur}')
+        return redirect('knowledge:validation')
+
+    if form.cleaned_data['decision'] == 'publier':
+        document.nature = (Document.Nature.REGLEMENT if form.cleaned_data['classement'] == 'reference'
+                           else Document.Nature.CONSULTATION)
+        document.access_level = form.cleaned_data['acces']
+        document.save(update_fields=('nature', 'access_level', 'updated_at'))
+        resultat = change_document_status(request.user, document, Document.Status.ACTIVE)
+        nouveau_statut = Televersement.Statut.PUBLIE
+    else:
+        resultat = change_document_status(request.user, document, Document.Status.ARCHIVED)
+        nouveau_statut = Televersement.Statut.REFUSE
+        envoi.motif_refus = form.cleaned_data['motif'].strip()
+
+    if not resultat.ok:
+        messages.error(request, f'« {document.title} » : {resultat.message}')
+        return redirect('knowledge:validation')
+    envoi.statut = nouveau_statut
+    envoi.traite_par = request.user
+    envoi.traite_le = timezone.now()
+    envoi.save()
+    messages.success(request, f'« {document.title} » : {envoi.get_statut_display().lower()}.')
+    return redirect('knowledge:validation')

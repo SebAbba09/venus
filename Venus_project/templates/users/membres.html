@@ -1,0 +1,93 @@
+{% extends "layout_app.html" %}
+{% load static direction_fr %}
+{% block title %}Membres — Venus{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <div>
+      <h1 class="vm-app-title">Membres</h1>
+      <p class="vm-app-sous">Activez les nouveaux comptes et attribuez les rôles</p>
+    </div>
+    <div class="vm-app-band-actions">
+      <a href="{% url 'users:roles' %}" class="vm-btn vm-btn--ghost">Rôles</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+<div class="vm-gallery-toolbar">
+  <div class="vm-search vm-search--compact">
+    <span class="vm-search-icon" aria-hidden="true">{% include "partials/icone.html" with nom="chercher" %}</span>
+    <label class="vm-chat-sr-only" for="membres-filtre">Filtrer par nom</label>
+    <input type="search" id="membres-filtre" placeholder="Filtrer par nom…" autocomplete="off" data-galerie-recherche>
+  </div>
+  <nav class="vm-chips" aria-label="Rôles">
+    <a class="vm-chip" href="{% url 'users:membres' %}"{% if not filtre %} aria-current="page"{% endif %}>Tous</a>
+    <a class="vm-chip vm-chip--attente" href="?role=attente"{% if filtre == 'attente' %} aria-current="page"{% endif %}>En attente</a>
+    {% for code, groupe, libelle, acces in roles %}
+      <a class="vm-chip" href="?role={{ code }}"{% if filtre == code %} aria-current="page"{% endif %}>{{ libelle }}</a>
+    {% endfor %}
+  </nav>
+</div>
+
+{% if membres %}
+<ul class="vm-membres" data-galerie>
+  {% for m in membres %}
+  {% with u=m.user %}
+  <li class="vm-membre vm-membre--{{ m.code }}{% if m.en_attente %} vm-membre--attente{% endif %} vm-tile" data-statut="" data-titre="{{ u.get_full_name|lower }} {{ u.username|lower }} {{ u.email|lower }}">
+    <div class="vm-membre-bandeau" aria-hidden="true"></div>
+    <div class="vm-membre-avatar" aria-hidden="true">
+      {% if u.first_name %}{{ u.first_name|slice:":1"|upper }}{{ u.last_name|slice:":1"|upper }}{% else %}{{ u.username|slice:":2"|upper }}{% endif %}
+      <span class="vm-membre-point vm-membre-point--{% if m.en_attente %}attente{% else %}actif{% endif %}"></span>
+    </div>
+    <div class="vm-membre-corps">
+      <h2 class="vm-membre-nom"><span class="vm-tile-focus" tabindex="0">{{ u.get_full_name|default:u.username }}</span></h2>
+      <p class="vm-membre-role">{% if m.en_attente %}En attente d’activation{% else %}{{ m.libelle }}{% endif %}</p>
+      <ul class="vm-membre-infos">
+        {% if u.email %}<li>{% include "partials/icone.html" with nom="conversation" %}{{ u.email }}</li>{% endif %}
+        <li>{% include "partials/icone.html" with nom="horloge" %}Inscrit le {{ u.date_joined|date_fr }}</li>
+      </ul>
+    </div>
+    {% if m.modifiable %}
+    <div class="vm-membre-actions">
+      <form method="post" action="{% url 'users:membre-role' u.pk %}" class="vm-membre-form">
+        {% csrf_token %}
+        <label class="vm-chat-sr-only" for="role-{{ u.pk }}">Rôle de {{ u.username }}</label>
+        <select id="role-{{ u.pk }}" name="role">
+          {% for code, groupe, libelle, acces in roles %}
+            <option value="{{ code }}"{% if code == m.code %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="vm-btn vm-btn--primary vm-btn--small">{% if m.en_attente %}Activer{% else %}Changer{% endif %}</button>
+      </form>
+      {% if not m.en_attente %}
+        <form method="post" action="{% url 'users:membre-desactiver' u.pk %}" data-confirm-message="Désactiver le compte de {{ u.get_full_name|default:u.username }} ?">
+          {% csrf_token %}
+          <button type="submit" class="vm-icon-btn" aria-label="Désactiver le compte" title="Désactiver le compte">{% include "partials/icone.html" with nom="fermer" %}</button>
+        </form>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="vm-membre-note">{% if u.pk == request.user.pk %}Votre compte{% else %}Super-administrateur{% endif %}</p>
+    {% endif %}
+  </li>
+  {% endwith %}
+  {% endfor %}
+</ul>
+<div class="vm-empty" data-galerie-vide hidden>
+  {% include "partials/icone.html" with nom="chercher" %}
+  <p>Aucun membre ne correspond.</p>
+</div>
+{% else %}
+  <div class="vm-empty">
+    {% include "partials/icone.html" with nom="admin" %}
+    <p>Aucun membre {% if filtre == 'attente' %}en attente{% else %}pour ce rôle{% endif %}.</p>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-bibliotheque.js' %}?v={{ vm_v }}" defer></script>
+{% endblock %}

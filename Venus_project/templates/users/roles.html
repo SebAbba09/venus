@@ -1,0 +1,80 @@
+{% extends "layout_app.html" %}
+{% block title %}Gestion des rôles — Venus{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <div>
+      <h1 class="vm-app-title">Gestion des rôles</h1>
+      <p class="vm-app-sous">Les rôles de Venus et leurs membres actifs</p>
+    </div>
+    <div class="vm-app-band-actions">
+      <a href="{% url 'users:membres' %}" class="vm-btn vm-btn--primary">{% include "partials/icone.html" with nom="membres" %}<span>Gérer les membres</span></a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+<div class="vm-table-toolbar">
+  <form method="get" class="vm-search vm-search--compact" role="search">
+    <span class="vm-search-icon" aria-hidden="true">{% include "partials/icone.html" with nom="chercher" %}</span>
+    <label class="vm-chat-sr-only" for="q">Rechercher un rôle</label>
+    <input type="search" id="q" name="q" value="{{ q }}" placeholder="Rechercher un rôle…">
+    <input type="hidden" name="par_page" value="{{ par_page }}">
+  </form>
+  <form method="get" class="vm-per-page">
+    <input type="hidden" name="q" value="{{ q }}">
+    <label for="par_page">Afficher</label>
+    <select id="par_page" name="par_page" data-auto-submit>
+      <option value="5"{% if par_page == 5 %} selected{% endif %}>5</option>
+      <option value="10"{% if par_page == 10 %} selected{% endif %}>10</option>
+      <option value="25"{% if par_page == 25 %} selected{% endif %}>25</option>
+    </select>
+    <span>par page</span>
+  </form>
+</div>
+
+<div class="vm-table-card">
+  <table class="vm-table">
+    <thead>
+      <tr>
+        <th scope="col">Nom du rôle</th>
+        <th scope="col">Code</th>
+        <th scope="col">Accès</th>
+        <th scope="col">Membres</th>
+        <th scope="col">Statut</th>
+        <th scope="col" class="vm-table-actions">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in roles %}
+      <tr>
+        <td data-label="Rôle"><span class="vm-role-nom"><span class="vm-role-pastille vm-role-pastille--{{ r.code }}" aria-hidden="true"></span>{{ r.nom }}</span></td>
+        <td data-label="Code"><code class="vm-code">{{ r.code|upper|cut:"-" }}</code></td>
+        <td data-label="Accès">{{ r.acces }}</td>
+        <td data-label="Membres"><span class="vm-avec-icone">{% include "partials/icone.html" with nom="membres" %}{{ r.membres }}</span></td>
+        <td data-label="Statut">{% if r.membres %}<span class="vm-statut vm-statut--ok">Actif</span>{% else %}<span class="vm-statut">Sans membre</span>{% endif %}</td>
+        <td class="vm-table-actions">
+          <a class="vm-icon-btn" href="{% url 'users:membres' %}?role={{ r.code }}" aria-label="Voir les membres : {{ r.nom }}" title="Voir les membres">{% include "partials/icone.html" with nom="chevron" %}</a>
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6" class="vm-hint">Aucun rôle ne correspond à « {{ q }} ».</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <footer class="vm-table-foot">
+    <span>Affichage de <strong>{{ page.start_index }}</strong> à <strong>{{ page.end_index }}</strong> sur <strong>{{ total }}</strong> rôles{% if en_attente %} · <a class="vm-link" href="{% url 'users:membres' %}?role=attente">{{ en_attente }} compte{{ en_attente|pluralize }} en attente</a>{% endif %}</span>
+    {% if page.has_other_pages %}
+    <nav class="vm-pagination" aria-label="Pages">
+      {% if page.has_previous %}<a class="vm-page" href="?page={{ page.previous_page_number }}&par_page={{ par_page }}&q={{ q|urlencode }}" aria-label="Page précédente">‹</a>{% endif %}
+      {% for n in page.paginator.page_range %}
+        <a class="vm-page{% if n == page.number %} vm-page--active{% endif %}" href="?page={{ n }}&par_page={{ par_page }}&q={{ q|urlencode }}"{% if n == page.number %} aria-current="page"{% endif %}>{{ n }}</a>
+      {% endfor %}
+      {% if page.has_next %}<a class="vm-page" href="?page={{ page.next_page_number }}&par_page={{ par_page }}&q={{ q|urlencode }}" aria-label="Page suivante">›</a>{% endif %}
+    </nav>
+    {% endif %}
+  </footer>
+</div>
+{% endblock %}

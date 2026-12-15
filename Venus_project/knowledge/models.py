@@ -51,6 +51,9 @@ class Document(models.Model):
         DECISION = 'decision', 'Décision de la Direction des études'
         EVENEMENT = 'evenement', 'Événement de la vie étudiante'
         HORS_PERIMETRE = 'hors_perimetre', 'Hors périmètre (archive)'
+        # Uploaded by the staff and validated (15/12/2026): readable and
+        # downloadable according to its access level, never used by the assistant.
+        CONSULTATION = 'consultation', 'Document à consulter (hors assistant)'
 
     title = models.CharField(max_length=250)
     description = models.TextField(blank=True, default='')
@@ -133,6 +136,46 @@ SYNCHRONISED_NATURES = (
     Document.Nature.DECISION,
     Document.Nature.EVENEMENT,
 )
+# Documents the members of the school may open (per access level): the
+# assistant's corpus plus the documents kept for consultation only.
+CONSULTABLE_NATURES = IN_SCOPE_NATURES + (Document.Nature.CONSULTATION,)
+
+
+class Televersement(models.Model):
+    """A document uploaded by a member of staff, waiting for validation.
+
+    The document stays a draft (out of the corpus, visible to the document
+    administrators only) until an administrator publishes it as a reference
+    text (used by the assistant) or as a document to consult, or refuses it.
+    """
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente de validation'
+        PUBLIE = 'publie', 'Publié'
+        REFUSE = 'refuse', 'Refusé'
+
+    document = models.OneToOneField(
+        Document, on_delete=models.CASCADE, related_name='televersement',
+    )
+    soumis_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        related_name='televersements',
+    )
+    soumis_le = models.DateTimeField(auto_now_add=True)
+    statut = models.CharField(max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    motif_refus = models.TextField(blank=True, default='')
+    traite_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='televersements_traites',
+    )
+    traite_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-soumis_le']
+        verbose_name = 'téléversement'
+
+    def __str__(self):
+        return f'{self.document.title} ({self.get_statut_display()})'
 
 
 class DocumentVersion(models.Model):

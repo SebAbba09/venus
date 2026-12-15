@@ -5,7 +5,6 @@
 <section class="vm-doc-panel">
   <div class="vm-doc-panel-header vm-doc-panel-header--stack">
     <div>
-      <p class="vm-doc-eyebrow">Import</p>
       <h1>Uploader une version — {{ display_title }}</h1>
     </div>
     <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary">Retour à la liste</a>
@@ -24,7 +23,7 @@
 
   <form method="post" enctype="multipart/form-data" novalidate class="vm-doc-form vm-doc-form--upload"
         data-confirm-message="Ce document pourra être temporairement indisponible dans les réponses de l’assistant jusqu’à l’ingestion et l’indexation de la nouvelle version. Continuer ?"
-        onsubmit="return confirm(this.dataset.confirmMessage);">
+       >
     {% csrf_token %}
 
     {% if form.non_field_errors %}

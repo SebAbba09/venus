@@ -240,7 +240,11 @@ class PrivateDocumentHttpTests(_PrivacyFixtures):
         self.assertNotIn(download_url, content)
         # (5) warning shown and confirmation requested before submitting
         self.assertIn('temporairement indisponible', content)
-        self.assertIn('onsubmit="return confirm(this.dataset.confirmMessage);"', content)
+        # The upload still asks for confirmation: since 15/12/2026 through
+        # data-confirm-message handled by static/js/venus-commun.js (the
+        # Content-Security-Policy forbids inline onsubmit handlers).
+        self.assertRegex(content, r'<form[^>]*data-confirm-message="[^"]+"')
+        self.assertIn('js/venus-commun.js', content)
         # (4) the upload is journaled with identifiers only
         with self.assertLogs('knowledge.audit', level='INFO') as captured:
             response = self.client.post(

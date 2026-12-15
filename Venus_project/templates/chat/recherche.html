@@ -1,0 +1,42 @@
+{% extends "layout_app.html" %}
+{% block title %}Rechercher — Venus — ESTM{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <h1 class="vm-app-title">Rechercher une conversation</h1>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+<form method="get" class="vm-search" role="search">
+  <label class="vm-chat-sr-only" for="q">Mot ou phrase à retrouver</label>
+  <span class="vm-search-icon" aria-hidden="true">{% include "partials/icone.html" with nom="chercher" %}</span>
+  <input type="search" id="q" name="q" value="{{ q }}" placeholder="Un mot d’une question ou d’une réponse…" autocomplete="off" autofocus>
+  <button type="submit" class="vm-btn vm-btn--primary">Rechercher</button>
+</form>
+
+{% if resultats %}
+  <ul class="vm-results">
+    {% for r in resultats %}
+      <li>
+        <a class="vm-result" href="{% url 'chat:conversation-ouvrir' r.conversation.pk %}">
+          <span class="vm-result-icon" aria-hidden="true">{% include "partials/icone.html" with nom="conversation" %}</span>
+          <span class="vm-result-body">
+            <span class="vm-result-title">{{ r.conversation.titre }}</span>
+            {% if r.extrait %}<span class="vm-result-text">{{ r.extrait }}</span>{% endif %}
+          </span>
+          <time class="vm-result-date" datetime="{{ r.conversation.updated_at|date:'c' }}">{{ r.conversation.updated_at|date:"d/m/Y" }}</time>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="vm-empty">
+    {% include "partials/icone.html" with nom="chercher" %}
+    <p>{% if q %}Aucune conversation ne contient « {{ q }} ».{% else %}Vous n’avez encore aucune conversation.{% endif %}</p>
+    <a class="vm-link" href="{% url 'chat:conversation' %}">Commencer une conversation</a>
+  </div>
+{% endif %}
+{% endblock %}

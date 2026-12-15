@@ -4,11 +4,13 @@ import logging
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
-from django.shortcuts import render
-from django.views.decorators.http import require_http_methods
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
 from django.db import transaction
 
-from .models import Conversation, Message
+from .models import AvisReponse, Conversation, Message
 from .rag import INSUFFICIENT_CONTEXT_MESSAGE, answer_with_retrieval
 from .services import GeneratorConfigurationError, get_generator
 
@@ -46,16 +48,69 @@ def _generation_disabled():
     return backend.strip().lower() == "stub"
 
 
+def _messages_visibles(conversation):
+    """Messages shown again: only those after the R1 cutoff, in order."""
+    return conversation.messages.filter(
+        created_at__gte=settings.M2_CHAT_HISTORY_NOT_BEFORE,
+    ).order_by("created_at", "pk")
+
+
 @login_required
-def conversation_view(request):
+def conversation_view(request, conversation_id=None):
+    conversation = None
+    messages_affiches = []
+    if conversation_id is not None:
+        conversation = get_object_or_404(Conversation, pk=conversation_id, user=request.user)
+        messages_affiches = list(_messages_visibles(conversation))
     return render(
         request,
         "chat/conversation.html",
         {
             "generation_disabled": _generation_disabled(),
             "retrieval_configured": _retrieval_configured(),
+            "conversation": conversation,
+            "messages_affiches": messages_affiches,
         },
     )
+
+
+@login_required
+def recherche_view(request):
+    """Find a conversation of the user by a word of a question or an answer."""
+    q = (request.GET.get("q") or "").strip()[:200]
+    conversations = Conversation.objects.filter(
+        user=request.user,
+        updated_at__gte=settings.M2_CHAT_HISTORY_NOT_BEFORE,
+    ).exclude(titre="")
+    resultats = []
+    if q:
+        correspondances = Message.objects.filter(
+            conversation__in=conversations,
+            created_at__gte=settings.M2_CHAT_HISTORY_NOT_BEFORE,
+            content__icontains=q,
+        ).select_related("conversation").order_by("-created_at")
+        vues = set()
+        for message in correspondances[:300]:
+            if message.conversation_id in vues:
+                continue
+            vues.add(message.conversation_id)
+            position = message.content.lower().find(q.lower())
+            debut = max(0, position - 60)
+            extrait = ("…" if debut else "") + message.content[debut:position + len(q) + 90]
+            resultats.append({"conversation": message.conversation, "extrait": extrait.strip()})
+            if len(resultats) >= 50:
+                break
+    else:
+        resultats = [{"conversation": c, "extrait": ""} for c in conversations.order_by("-updated_at")[:50]]
+    return render(request, "chat/recherche.html", {"q": q, "resultats": resultats})
+
+
+@login_required
+@require_POST
+def supprimer_conversation_view(request, conversation_id):
+    conversation = get_object_or_404(Conversation, pk=conversation_id, user=request.user)
+    conversation.delete()
+    return redirect("chat:conversation")
 
 
 def _get_recent_messages(conversation, limit=None):
@@ -195,15 +250,23 @@ def message_view(request):
             role=Message.Role.USER,
             content=content.strip(),
         )
-        Message.objects.create(
+        assistant_message = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,
             content=response_text,
+            sources=outcome.sources or [],
         )
+        # Most recent conversations first in the side list.
+        if not conversation.titre:
+            conversation.titre = " ".join(content.split())[:120]
+        conversation.updated_at = timezone.now()
+        conversation.save(update_fields=["titre", "updated_at"])
 
     return JsonResponse(
         {
             "conversation_id": conversation.id,
+            # Lets the page send « utile / pas utile » on this answer.
+            "message_id": assistant_message.id,
             "response": response_text,
             "model": response_model,
             "backend": response_backend or "rag-abstention",
@@ -217,3 +280,25 @@ def message_view(request):
             },
         }
     )
+
+
+@login_required
+@require_http_methods(["POST"])
+def avis_view(request, message_id):
+    """Record « utile » (true) or « pas utile » (false) on one answer of the user."""
+    message = Message.objects.filter(
+        pk=message_id,
+        role=Message.Role.ASSISTANT,
+        conversation__user=request.user,
+    ).first()
+    if message is None:
+        return JsonResponse({"error": "Answer not found.", "code": "message_not_found"}, status=404)
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _bad_request("Invalid JSON body.", "invalid_json")
+    utile = payload.get("utile") if isinstance(payload, dict) else None
+    if not isinstance(utile, bool):
+        return _bad_request("Field 'utile' must be true or false.", "invalid_opinion")
+    AvisReponse.objects.update_or_create(message=message, defaults={"utile": utile})
+    return JsonResponse({"avis": "utile" if utile else "pas_utile"})

@@ -195,8 +195,10 @@ class MessageInputValidationTests(TestCase):
         data = response.json()
         self.assertEqual(
             set(data),
-            {"conversation_id", "response", "model", "backend", "sources", "rag"},
+            # message_id (15/12/2026): lets the page send « utile / pas utile ».
+            {"conversation_id", "message_id", "response", "model", "backend", "sources", "rag"},
         )
         self.assertIsInstance(data["conversation_id"], int)
+        self.assertIsInstance(data["message_id"], int)
         self.assertEqual(data["conversation_id"], conversation_id)
         self.assertEqual(Message.objects.filter(conversation_id=conversation_id).count(), 4)

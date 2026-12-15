@@ -1,0 +1,117 @@
+{% comment %}
+  Side panel of the signed-in pages (refonte du 15/12/2026): discreet surface,
+  can be folded into an icon rail (venus-nav.js), drawer on phones.
+  "Nouvelle conversation" opens the assistant (no separate Assistant entry);
+  Règlement, Téléverser, Validation, Membres and Administration are small links
+  at the bottom, above the account.
+{% endcomment %}
+{% with nom_vue=request.resolver_match.url_name espace=request.resolver_match.namespace %}
+<aside class="vm-side" id="vm-side" aria-label="Navigation de Venus">
+  <div class="vm-side-top">
+    <a class="vm-side-brand" href="{% url 'chat:conversation' %}" title="Venus">
+      <span class="vm-side-brand-mark" aria-hidden="true">V</span>
+      <span class="vm-side-brand-name">Venus</span>
+    </a>
+    <button type="button" class="vm-side-fold" data-vm-replier aria-label="Replier le volet" title="Replier le volet">
+      {% include "partials/icone.html" with nom="replier" %}
+    </button>
+    <button type="button" class="vm-side-toggle" aria-controls="vm-side-panneau" aria-expanded="false" aria-label="Ouvrir le menu">
+      {% include "partials/icone.html" with nom="menu" %}
+    </button>
+  </div>
+
+  <div class="vm-side-panneau" id="vm-side-panneau">
+    <div class="vm-side-actions">
+      <a class="vm-side-item vm-side-item--fort" href="{% url 'chat:conversation' %}" title="Nouvelle conversation">
+        {% include "partials/icone.html" with nom="nouvelle" %}<span class="vm-side-txt">Nouvelle conversation</span>
+      </a>
+      <a class="vm-side-item" href="{% url 'chat:recherche' %}" title="Rechercher"{% if nom_vue == 'recherche' %} aria-current="page"{% endif %}>
+        {% include "partials/icone.html" with nom="chercher" %}<span class="vm-side-txt">Rechercher</span>
+      </a>
+    </div>
+
+    <nav class="vm-side-nav" aria-label="Navigation principale">
+      <a class="vm-side-item" href="{% url 'direction:informations' %}" title="Informations"{% if nom_vue == 'informations' %} aria-current="page"{% endif %}>
+        {% include "partials/icone.html" with nom="informations" %}<span class="vm-side-txt">Informations</span>
+      </a>
+      {% if vm_est_admin_documentaire %}
+        <a class="vm-side-item" href="{% url 'knowledge:document-list' %}" title="Bibliothèque"{% if espace == 'knowledge' and nom_vue != 'validation' and nom_vue != 'televerser' %} aria-current="page"{% endif %}>
+          {% include "partials/icone.html" with nom="bibliotheque" %}<span class="vm-side-txt">Bibliothèque</span>
+        </a>
+      {% endif %}
+      {% if vm_peut_gerer_decisions %}
+        <a class="vm-side-item" href="{% url 'direction:decision-liste' %}" title="Décisions"{% if nom_vue and 'decision' in nom_vue %} aria-current="page"{% endif %}>
+          {% include "partials/icone.html" with nom="decision" %}<span class="vm-side-txt">Décisions</span>
+        </a>
+      {% endif %}
+      {% if vm_peut_gerer_evenements %}
+        <a class="vm-side-item" href="{% url 'direction:evenement-liste' %}" title="Vie étudiante"{% if nom_vue and 'evenement' in nom_vue %} aria-current="page"{% endif %}>
+          {% include "partials/icone.html" with nom="evenement" %}<span class="vm-side-txt">Vie étudiante</span>
+        </a>
+      {% endif %}
+    </nav>
+
+    {% if vm_conversations_recentes %}
+      <section class="vm-side-recentes" aria-label="Conversations récentes">
+        <h2 class="vm-side-titre">Récentes</h2>
+        <ul data-vm-recentes>
+          {% for c in vm_conversations_recentes %}
+            <li><a class="vm-side-conv" href="{% url 'chat:conversation-ouvrir' c.pk %}"{% if conversation and conversation.pk == c.pk %} aria-current="page"{% endif %} title="{{ c.titre }}">{{ c.titre }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% else %}
+      <section class="vm-side-recentes" aria-label="Conversations récentes" hidden>
+        <h2 class="vm-side-titre">Récentes</h2>
+        <ul data-vm-recentes></ul>
+      </section>
+    {% endif %}
+
+    <div class="vm-side-bas">
+      <nav class="vm-side-discret" aria-label="Autres pages">
+        <a class="vm-side-item vm-side-item--discret" href="{% url 'direction:reglement' %}" title="Règlement"{% if nom_vue == 'reglement' %} aria-current="page"{% endif %}>
+          {% include "partials/icone.html" with nom="reglement" %}<span class="vm-side-txt">Règlement</span>
+        </a>
+        {% if vm_peut_televerser %}
+          <a class="vm-side-item vm-side-item--discret" href="{% url 'knowledge:televerser' %}" title="Téléverser"{% if nom_vue == 'televerser' %} aria-current="page"{% endif %}>
+            {% include "partials/icone.html" with nom="televerser" %}<span class="vm-side-txt">Téléverser</span>
+          </a>
+        {% endif %}
+        {% if vm_est_admin_documentaire %}
+          <a class="vm-side-item vm-side-item--discret" href="{% url 'knowledge:validation' %}" title="Validation"{% if nom_vue == 'validation' %} aria-current="page"{% endif %}>
+            {% include "partials/icone.html" with nom="validation" %}<span class="vm-side-txt">Validation</span>
+            {% if vm_televersements_en_attente %}<span class="vm-side-badge" aria-label="{{ vm_televersements_en_attente }} en attente">{{ vm_televersements_en_attente }}</span>{% endif %}
+          </a>
+        {% endif %}
+        {% if vm_peut_gerer_membres %}
+          <a class="vm-side-item vm-side-item--discret" href="{% url 'users:membres' %}" title="Membres"{% if nom_vue == 'membres' or nom_vue == 'roles' %} aria-current="page"{% endif %}>
+            {% include "partials/icone.html" with nom="membres" %}<span class="vm-side-txt">Membres</span>
+          </a>
+        {% endif %}
+        {% if request.user.is_staff %}
+          <a class="vm-side-item vm-side-item--discret" href="{% url 'admin:index' %}" title="Administration">
+            {% include "partials/icone.html" with nom="admin" %}<span class="vm-side-txt">Administration</span>
+          </a>
+        {% endif %}
+      </nav>
+
+      <div class="vm-side-user">
+        <span class="vm-side-avatar" aria-hidden="true">{{ request.user.get_username|slice:":2"|upper }}</span>
+        <span class="vm-side-user-name" title="{{ vm_role }}">{{ request.user.get_full_name|default:request.user.get_username }}</span>
+        <button type="button" class="vm-side-icon-btn vm-theme-btn" data-theme-cycle aria-label="Thème : automatique" title="Thème : automatique">
+          <span class="vm-theme-ico vm-theme-ico--auto">{% include "partials/icone.html" with nom="ecran" %}</span>
+          <span class="vm-theme-ico vm-theme-ico--clair">{% include "partials/icone.html" with nom="soleil" %}</span>
+          <span class="vm-theme-ico vm-theme-ico--sombre">{% include "partials/icone.html" with nom="lune" %}</span>
+        </button>
+        <form method="post" action="{% url 'users:logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="vm-side-icon-btn" aria-label="Déconnexion" title="Déconnexion">
+            {% include "partials/icone.html" with nom="sortie" %}
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</aside>
+<div class="vm-side-voile" data-vm-side-voile hidden></div>
+{% endwith %}

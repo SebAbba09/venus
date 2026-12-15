@@ -1,0 +1,49 @@
+{% extends "layout_app.html" %}
+{% load direction_fr %}
+{% block title %}Aperçu — {{ document.title }} — Venus{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <div class="vm-apercu-entete">
+      <span class="vm-file-badge vm-file-badge--{{ type|lower }}" aria-hidden="true">{{ type|default:"DOC" }}</span>
+      <div>
+        <h1 class="vm-app-title">{{ document.title }}</h1>
+        <p class="vm-app-sous">{{ version.original_filename }}{% if nb_pages %} · {{ nb_pages }} page{{ nb_pages|pluralize }}{% endif %} · version {{ version.version_number }}</p>
+      </div>
+    </div>
+    <div class="vm-app-band-actions">
+      <a href="{% url 'knowledge:document-download' document.pk %}" class="vm-btn vm-btn--primary">{% include "partials/icone.html" with nom="telecharger" %}<span>Télécharger</span></a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+{% if erreur %}
+  <div class="vm-empty">
+    {% include "partials/icone.html" with nom="document" %}
+    <p>{{ erreur }} Vous pouvez toujours le télécharger.</p>
+  </div>
+{% elif nb_pages %}
+  <ol class="vm-apercu-pages">
+    {% for n in pages %}
+      <li class="vm-apercu-page">
+        <img src="{% url 'knowledge:document-apercu-page' document.pk n %}" alt="Page {{ n }} de {{ document.title }}" loading="lazy" width="935" height="1210">
+        <span class="vm-apercu-num">Page {{ n }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+  {% if pages_restantes %}
+    <p class="vm-hint vm-apercu-suite">Encore {{ pages_restantes }} page{{ pages_restantes|pluralize }} : téléchargez le fichier pour tout lire.</p>
+  {% endif %}
+{% else %}
+  <article class="vm-apercu-texte">
+    {% for s in sections %}
+      {% if s.titre %}<h2>{{ s.titre }}</h2>{% endif %}
+      {{ s.texte|linebreaks }}
+    {% endfor %}
+    {% if tronque %}<p class="vm-hint">Aperçu limité au début du document : téléchargez-le pour tout lire.</p>{% endif %}
+  </article>
+{% endif %}
+{% endblock %}

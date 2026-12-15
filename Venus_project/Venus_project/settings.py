@@ -65,13 +65,30 @@ if IS_PRODUCTION:
         )
 ALLOWED_HOSTS = _configured_hosts
 
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = 'smtp.gmail.com'
-EMAIL_PORT = 587
+# E-mail: the login codes of the mandatory double authentication (users.securite).
+# Login code by e-mail (two-step login).  On a development machine it may be
+# switched off with M2_DOUBLE_AUTH=0 in .env, to test the screens; production
+# always requires it (see users.securite.double_auth_active).
+M2_DOUBLE_AUTH = True if IS_PRODUCTION else _environment_bool("M2_DOUBLE_AUTH", True)
+
+EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 15
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER)
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER) or "Venus M2 <venus@localhost>"
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+elif IS_PRODUCTION:
+    # Without e-mail nobody could receive a login code: refuse to start.
+    raise ImproperlyConfigured(
+        "EMAIL_HOST_USER and EMAIL_HOST_PASSWORD must be configured in production "
+        "(login codes of the double authentication are sent by e-mail)."
+    )
+else:
+    # Development: the codes are printed in the server console.
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 # Application definition
 
@@ -99,7 +116,13 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'Venus_project.securite.EntetesSecuriteMiddleware',
+    'Venus_project.securite.DureeSessionMiddleware',
 ]
+if IS_PRODUCTION:
+    # With DEBUG off Django no longer serves CSS/JS: WhiteNoise serves the
+    # collected files (STATIC_ROOT) from the application server itself.
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
@@ -120,6 +143,8 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'direction.context_processors.roles',
+                'Venus_project.context_processors.statiques',
+                'chat.context_processors.conversations_recentes',
             ],
         },
     },
@@ -237,6 +262,15 @@ if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators
 
+# Argon2id first (OWASP password storage); older hashes stay readable and are
+# upgraded to Argon2 at the next login.
+PASSWORD_HASHERS = [
+    'django.contrib.auth.hashers.Argon2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher',
+    'django.contrib.auth.hashers.ScryptPasswordHasher',
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -244,7 +278,8 @@ AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
         'OPTIONS': {
-            'min_length': 8,
+            # OWASP ASVS 2.1.1: at least 12 characters.
+            'min_length': 12,
         }
     },
     {
@@ -293,15 +328,25 @@ SESSION_COOKIE_SECURE = IS_PRODUCTION
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True  # Expirer la session lorsque l'utilisateur ferme le navigateur
 CSRF_COOKIE_SECURE = IS_PRODUCTION
 SESSION_COOKIE_HTTPONLY = True
+# Idle timeout of 30 minutes, renewed by every request (OWASP: 15-30 min for
+# ordinary applications); absolute limit in Venus_project.securite.
+SESSION_COOKIE_AGE = 30 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+M2_DUREE_MAX_SESSION_HEURES = 8
+# The pages read the CSRF token from the form, never from the cookie.
+CSRF_COOKIE_HTTPONLY = True
 
+# Production is reached through the https tunnel only (cloudflared marks its
+# requests with X-Forwarded-Proto, trusted by servir_production): anything
+# arriving over plain http is redirected to https.
 SECURE_SSL_REDIRECT = (
-    _environment_bool("DJANGO_SECURE_SSL_REDIRECT", False)
+    _environment_bool("DJANGO_SECURE_SSL_REDIRECT", True)
     if IS_PRODUCTION
     else False
 )
 if IS_PRODUCTION:
     try:
-        SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "0"))
+        SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
     except ValueError as exc:
         raise ImproperlyConfigured(
             "DJANGO_SECURE_HSTS_SECONDS must be a non-negative integer."
@@ -327,6 +372,12 @@ M2_GENERATOR_BACKEND = os.getenv('M2_GENERATOR_BACKEND', 'stub').lower()
 M2_MODEL_NAME = os.getenv('M2_MODEL_NAME', '')
 M2_MODEL_PATH = os.getenv('M2_MODEL_PATH', '')
 M2_MODEL_REVISION = os.getenv('M2_MODEL_REVISION', '').strip()
+# Backend "llamacpp": local llama-server (8-bit Qwen2.5 GGUF), on this machine only.
+M2_LLAMACPP_URL = os.getenv('M2_LLAMACPP_URL', 'http://127.0.0.1:8020').strip()
+try:
+    M2_LLAMACPP_TIMEOUT = float(os.getenv('M2_LLAMACPP_TIMEOUT', '90'))
+except ValueError as exc:
+    raise ImproperlyConfigured('M2_LLAMACPP_TIMEOUT must be a number of seconds.') from exc
 M2_CONTEXT_MESSAGE_LIMIT = int(os.getenv('M2_CONTEXT_MESSAGE_LIMIT', '8'))
 
 
@@ -430,5 +481,7 @@ LOGGING = {
         },
         "chat": {"handlers": ["console"], "level": M2_LOG_LEVEL, "propagate": False},
         "knowledge": {"handlers": ["console"], "level": M2_LOG_LEVEL, "propagate": False},
+        # Logins, locks and codes (never passwords nor codes themselves).
+        "users": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }

@@ -10,6 +10,7 @@ rendering, ingestion, audit).  What readers see is filtered through
 ``knowledge.access.visible_documents_for_user``: the same rule as the
 assistant, so a page never shows what the assistant may not use.
 """
+import re
 from functools import wraps
 
 from django.contrib import messages
@@ -25,6 +26,7 @@ from knowledge.access import (
     can_view_document,
     visible_documents_for_user,
 )
+from knowledge.models import Document
 
 from . import services
 from .forms import DecisionForm, EvenementForm
@@ -91,25 +93,99 @@ def informations(request):
         .filter(Q(date_fin__gte=maintenant) | Q(date_fin__isnull=True, date_debut__gte=maintenant))
         .order_by('date_debut')
     )
+    # Reference texts and documents to consult (validated uploads); the
+    # loaded règlement intérieur has its own page.
+    documents = (
+        visible_documents_for_user(
+            request.user, natures=(Document.Nature.REGLEMENT, Document.Nature.CONSULTATION),
+        )
+        .filter(reglement_interieur__isnull=True)
+        .select_related('category')
+        .order_by('title')
+    )
     return render(request, 'direction/informations.html', {
         'reglement': _reglement_visible(request.user),
         'decisions': decisions,
         'evenements': evenements,
+        'documents': documents,
     })
+
+
+_TITRE_SECTION = re.compile(r'^\s*TITRE\s+([IVXLC]+)\s*[:.\-–]\s*(.+?)\s*$', re.IGNORECASE)
+_MOTS_PAR_MINUTE = 200
+
+
+def _phrase(texte):
+    """'DISPOSITIONS GÉNÉRALES' -> 'Dispositions générales' (titles typed in capitals)."""
+    if texte != texte.upper():
+        return texte
+    bas = texte.lower()
+    return bas[:1].upper() + bas[1:]
+
+
+def _titre_section(brut):
+    """'TITRE IV : ORGANISATION ...' -> ('IV', 'Organisation ...'); otherwise ('', brut)."""
+    trouve = _TITRE_SECTION.match(brut or '')
+    if not trouve:
+        return '', _phrase(brut or '')
+    return trouve.group(1).upper(), _phrase(trouve.group(2))
+
+
+def _blocs(texte):
+    """Paragraphs of an article, for display only (the words are never changed).
+
+    A line ending with ':' followed by short lines ending with ';' (the last one
+    may end otherwise) is an enumeration: those lines are shown as a list.
+    """
+    lignes = [ligne.strip() for ligne in (texte or '').splitlines() if ligne.strip()]
+    blocs, i = [], 0
+    while i < len(lignes):
+        blocs.append({'type': 'p', 'texte': lignes[i]})
+        if lignes[i].endswith(':'):
+            items, j = [], i + 1
+            while j < len(lignes) and len(lignes[j]) <= 200:
+                items.append(lignes[j])
+                j += 1
+                if not lignes[j - 1].endswith((';', ',')):
+                    break
+            if len(items) >= 2:
+                blocs.append({'type': 'liste', 'items': items})
+                i = j
+                continue
+        i += 1
+    return blocs
 
 
 @login_required
 def reglement(request):
     reglement = _reglement_visible(request.user)
-    sections = []
+    sections, nb_mots, nb_articles = [], 0, 0
     if reglement is not None:
+        # Decisions in force that the user may read, shown under their article.
+        decisions = {}
+        for decision in (
+            DecisionAdministrative.objects
+            .filter(statut=DecisionAdministrative.Statut.EN_VIGUEUR,
+                    document__in=visible_documents_for_user(request.user),
+                    article_reglement__reglement=reglement)
+            .order_by('-date_decision', 'reference')
+        ):
+            decisions.setdefault(decision.article_reglement_id, []).append(decision)
         for article in reglement.articles.order_by('numero'):
             if not sections or sections[-1]['titre'] != article.titre_section:
-                sections.append({'titre': article.titre_section, 'articles': []})
+                numero, libelle = _titre_section(article.titre_section)
+                sections.append({'titre': article.titre_section, 'numero': numero,
+                                 'libelle': libelle, 'articles': []})
+            article.blocs = _blocs(article.texte)
+            article.decisions_liees = decisions.get(article.pk, [])
             sections[-1]['articles'].append(article)
+            nb_mots += len(article.texte.split())
+            nb_articles += 1
     return render(request, 'direction/reglement.html', {
         'reglement': reglement,
         'sections': sections,
+        'nb_articles': nb_articles,
+        'minutes_lecture': max(1, round(nb_mots / _MOTS_PAR_MINUTE)),
     })
 
 

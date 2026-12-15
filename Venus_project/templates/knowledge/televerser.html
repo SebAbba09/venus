@@ -1,0 +1,74 @@
+{% extends "knowledge/base.html" %}
+{% load static direction_fr %}
+{% block title %}Téléverser un document — Venus M2{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <div>
+      <h1 class="vm-app-title">Téléverser un document</h1>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block page_content %}
+<section class="vm-card vm-upload" aria-label="Téléverser un document">
+  <form method="post" enctype="multipart/form-data" class="vm-form vm-upload-form">
+    {% csrf_token %}
+    <div class="vm-dropzone vm-dropzone--grand" data-depot>
+      <span class="vm-dropzone-nuage" aria-hidden="true">{% include "partials/icone.html" with nom="televerser" %}</span>
+      <p class="vm-dropzone-titre">Glissez-déposez votre fichier ici</p>
+      <p class="vm-dropzone-ou">ou</p>
+      <label class="vm-btn vm-btn--primary vm-btn--small vm-dropzone-bouton" for="{{ form.fichier.id_for_label }}">Parcourir</label>
+      {{ form.fichier }}
+      <p class="vm-field-help">PDF, DOCX ou TXT, 10 Mio au maximum</p>
+    </div>
+    <div class="vm-file-preview" data-depot-apercu hidden>
+      <span class="vm-file-badge" data-depot-badge aria-hidden="true">DOC</span>
+      <span class="vm-list-body">
+        <span class="vm-list-title" data-depot-nom></span>
+        <span class="vm-list-meta" data-depot-taille></span>
+      </span>
+      <button type="button" class="vm-icon-btn" data-depot-retirer aria-label="Retirer le fichier" title="Retirer le fichier">{% include "partials/icone.html" with nom="fermer" %}</button>
+    </div>
+    <p class="vm-field-error" data-depot-erreur role="alert"></p>
+    {% for error in form.fichier.errors %}<p class="vm-field-error" role="alert">{{ error }}</p>{% endfor %}
+
+    <div class="vm-field{% if form.titre.errors %} vm-field--invalid{% endif %}">
+      <label for="{{ form.titre.id_for_label }}">{{ form.titre.label }}</label>
+      {{ form.titre }}
+      {% for error in form.titre.errors %}<p class="vm-field-error" role="alert">{{ error }}</p>{% endfor %}
+    </div>
+    <div class="vm-field">
+      <label for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+      {{ form.description }}
+    </div>
+    <button type="submit" class="vm-btn vm-btn--primary">Envoyer pour validation</button>
+  </form>
+
+  <aside class="vm-upload-envois" aria-labelledby="titre-mes-envois">
+    <h2 id="titre-mes-envois">Mes envois</h2>
+    {% if envois %}
+      <ul class="vm-upload-liste">
+        {% for envoi in envois %}
+          <li>
+            <span class="vm-file-badge vm-file-badge--{{ envoi.extension|lower }}" aria-hidden="true">{{ envoi.extension|default:"DOC" }}</span>
+            <span class="vm-list-body">
+              <span class="vm-list-title">{{ envoi.document.title }}</span>
+              <span class="vm-list-meta">{{ envoi.soumis_le|date_heure_fr }}{% if envoi.statut == 'refuse' and envoi.motif_refus %} · {{ envoi.motif_refus }}{% endif %}</span>
+            </span>
+            <span class="vm-upload-statut vm-upload-statut--{{ envoi.statut }}">{{ envoi.get_statut_display }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vm-hint">Vous n’avez encore envoyé aucun document.</p>
+    {% endif %}
+  </aside>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-televersement.js' %}?v={{ vm_v }}" defer></script>
+{% endblock %}

@@ -11,8 +11,38 @@
   const status = document.getElementById("chat-status");
   const csrfInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
 
-  let conversationId = null;
+  const scrollDownButton = document.getElementById("scroll-down");
+  const scrollBadge = scrollDownButton ? scrollDownButton.querySelector(".vm-chat-scroll-badge") : null;
+  const userInitials = (app.dataset.userInitials || "").slice(0, 2) || "?";
+
+  const initialId = Number.parseInt(app.dataset.conversationId || "", 10);
+  let conversationId = Number.isInteger(initialId) && initialId > 0 ? initialId : null;
   let requestInFlight = false;
+  let lastQuestion = "";
+  let unseenAnswers = 0;
+
+  // Icônes Phosphor duotone (phosphoricons.com, licence MIT).
+  const ICONS = {"copier": "<path d=\"M216,40V168H168V88H88V40Z\" opacity=\"0.2\"/><path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>", "coche": "<path d=\"M232,56V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56Z\" opacity=\"0.2\"/><path d=\"M205.66,85.66l-96,96a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L104,164.69l90.34-90.35a8,8,0,0,1,11.32,11.32Z\"/>", "utile": "<path d=\"M80,104V208H32a8,8,0,0,1-8-8V112a8,8,0,0,1,8-8Z\" opacity=\"0.2\"/><path d=\"M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21l12-96A24,24,0,0,0,234,80.12ZM32,112H72v88H32ZM223.94,97l-12,96a8,8,0,0,1-7.94,7H88V105.89l36.71-73.43A24,24,0,0,1,144,56V80a8,8,0,0,0,8,8h64a8,8,0,0,1,7.94,9Z\"/>", "pas-utile": "<path d=\"M80,48V152H32a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8Z\" opacity=\"0.2\"/><path d=\"M239.82,157l-12-96A24,24,0,0,0,204,40H32A16,16,0,0,0,16,56v88a16,16,0,0,0,16,16H75.06l37.78,75.58A8,8,0,0,0,120,240a40,40,0,0,0,40-40V184h56a24,24,0,0,0,23.82-27ZM72,144H32V56H72Zm150,21.29a7.88,7.88,0,0,1-6,2.71H152a8,8,0,0,0-8,8v24a24,24,0,0,1-19.29,23.54L88,150.11V56H204a8,8,0,0,1,7.94,7l12,96A7.87,7.87,0,0,1,222,165.29Z\"/>", "descendre": "<path d=\"M200,144l-72,72L56,144Z\" opacity=\"0.2\"/><path d=\"M207.39,140.94A8,8,0,0,0,200,136H136V40a8,8,0,0,0-16,0v96H56a8,8,0,0,0-5.66,13.66l72,72a8,8,0,0,0,11.32,0l72-72A8,8,0,0,0,207.39,140.94ZM128,204.69,75.31,152H180.69Z\"/>", "reessayer": "<path d=\"M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z\" opacity=\"0.2\"/><path d=\"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z\"/>", "fermer": "<path d=\"M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z\" opacity=\"0.2\"/><path d=\"M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z\"/>", "fichier-depot": "<path d=\"M208,88H152V32Z\" opacity=\"0.2\"/><path d=\"M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-42.34-77.66a8,8,0,0,1-11.32,11.32L136,139.31V184a8,8,0,0,1-16,0V139.31l-10.34,10.35a8,8,0,0,1-11.32-11.32l24-24a8,8,0,0,1,11.32,0Z\"/>", "document": "<path d=\"M208,88H152V32Z\" opacity=\"0.2\"/><path d=\"M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z\"/>"};
+
+  function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 256 256");
+    svg.setAttribute("width", "17");
+    svg.setAttribute("height", "17");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.innerHTML = ICONS[name] || "";
+    return svg;
+  }
+
+  function nowLabel() {
+    return new Date().toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
+  }
+
+  function isNearBottom() {
+    return stream.scrollHeight - stream.scrollTop - stream.clientHeight < 120;
+  }
 
   const deliveryUncertainMessage = "La confirmation n\u2019a pas \u00e9t\u00e9 re\u00e7ue. Le serveur a peut-\u00eatre trait\u00e9 votre question ; la renvoyer pourrait cr\u00e9er un doublon. Votre texte reste dans le champ. Cette interface ne permet pas de v\u00e9rifier l\u2019\u00e9tat de cette demande : contactez l\u2019administrateur avant de la renvoyer.";
 
@@ -31,10 +61,52 @@
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       latestMessage.scrollIntoView({block: "end", behavior: reducedMotion ? "auto" : "smooth"});
     }
+    unseenAnswers = 0;
+    updateScrollButton();
+  }
+
+  function updateScrollButton() {
+    if (!scrollDownButton) return;
+    scrollDownButton.hidden = isNearBottom();
+    if (scrollBadge) {
+      scrollBadge.hidden = unseenAnswers === 0;
+      scrollBadge.textContent = String(unseenAnswers);
+    }
+    if (isNearBottom()) unseenAnswers = 0;
   }
 
   function clearWelcome() {
     if (welcome.isConnected) welcome.remove();
+  }
+
+  // First answer of a new conversation: give it its address and its place
+  // at the top of the side list, like any conversation reopened later.
+  function registerConversation(id, question) {
+    const template = app.dataset.conversationUrl;
+    if (!template) return;
+    const url = new URL(template, window.location.href);
+    url.pathname = url.pathname.replace(/\/0\/?$/, `/${id}/`);
+    if (window.location.pathname !== url.pathname) {
+      window.history.replaceState({}, "", url.pathname);
+    }
+    const title = document.querySelector("[data-vm-titre]");
+    const label = question.replace(/\s+/g, " ").slice(0, 120);
+    if (title) title.textContent = label;
+    document.title = `${label.slice(0, 60)} — Venus — ESTM`;
+    const list = document.querySelector("[data-vm-recentes]");
+    if (!list || list.querySelector(`a[href="${url.pathname}"]`)) return;
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.className = "vm-side-conv";
+    link.href = url.pathname;
+    link.title = label;
+    link.textContent = label;
+    link.setAttribute("aria-current", "page");
+    list.querySelectorAll("[aria-current]").forEach((other) => other.removeAttribute("aria-current"));
+    item.append(link);
+    list.prepend(item);
+    const section = list.closest("section");
+    if (section) section.hidden = false;
   }
 
   function makeMessage(role, text) {
@@ -47,11 +119,14 @@
     const mark = document.createElement("span");
     mark.className = "vm-chat-message-mark";
     mark.setAttribute("aria-hidden", "true");
-    mark.textContent = role === "user" ? "V" : "V";
+    mark.textContent = role === "user" ? userInitials : "V";
 
     const name = document.createElement("h3");
-    name.textContent = role === "user" ? "Vous" : "Venus M2";
-    heading.append(mark, name);
+    name.textContent = role === "user" ? "Vous" : "Venus";
+    const time = document.createElement("time");
+    time.className = "vm-chat-message-time";
+    time.textContent = nowLabel();
+    heading.append(mark, name, time);
 
     const body = document.createElement("div");
     body.className = "vm-chat-message-body";
@@ -68,13 +143,24 @@
     message.article.classList.add("vm-chat-message--pending");
 
     const label = document.createElement("span");
-    label.className = "vm-chat-sr-only";
-    label.textContent = "Venus M2 prépare une réponse.";
+    label.className = "vm-chat-pending-label";
+    label.textContent = "Venus recherche dans les documents et rédige sa réponse…";
     const indicator = document.createElement("span");
     indicator.className = "vm-chat-typing";
     indicator.setAttribute("aria-hidden", "true");
     indicator.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-    message.body.replaceChildren(label, indicator);
+    const elapsed = document.createElement("span");
+    elapsed.className = "vm-chat-pending-time";
+    elapsed.setAttribute("aria-hidden", "true");
+    message.body.replaceChildren(indicator, label, elapsed);
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (!message.article.isConnected) {
+        window.clearInterval(timer);
+        return;
+      }
+      elapsed.textContent = `${Math.round((Date.now() - started) / 1000)} s`;
+    }, 1000);
     return message.article;
   }
 
@@ -95,6 +181,19 @@
         link.textContent = "Se reconnecter";
         notice.append(link);
       }
+    }
+
+    if (kind === "service") {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "vm-chat-retry";
+      retry.append(icon("reessayer"), document.createTextNode("Réessayer"));
+      retry.addEventListener("click", () => {
+        if (requestInFlight || !input.value.trim()) return;
+        notice.remove();
+        form.requestSubmit();
+      });
+      notice.append(retry);
     }
 
     stream.append(notice);
@@ -268,7 +367,77 @@
     body.append(section);
   }
 
-  function renderAnswer(data) {
+  async function sendOpinion(messageId, useful, buttons) {
+    const csrfToken = csrfInput ? csrfInput.value : "";
+    const url = new URL(app.dataset.opinionUrl, window.location.href);
+    url.pathname = url.pathname.replace(/\/0\/avis\/?$/, `/${messageId}/avis/`);
+    try {
+      const response = await fetch(url.href, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken},
+        body: JSON.stringify({utile: useful})
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      buttons.useful.setAttribute("aria-pressed", String(useful));
+      buttons.notUseful.setAttribute("aria-pressed", String(!useful));
+      status.textContent = useful ? "Merci, votre avis « utile » est enregistré." : "Merci, votre avis « pas utile » est enregistré.";
+    } catch {
+      status.textContent = "Votre avis n’a pas pu être enregistré. Réessayez plus tard.";
+    }
+  }
+
+  function appendActions(article, body, data, seconds) {
+    const bar = document.createElement("div");
+    bar.className = "vm-chat-actions";
+
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "vm-chat-action";
+    copy.setAttribute("aria-label", "Copier la réponse");
+    copy.title = "Copier la réponse";
+    copy.append(icon("copier"));
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(data.response);
+        copy.replaceChildren(icon("coche"));
+        status.textContent = "Réponse copiée.";
+        window.setTimeout(() => copy.replaceChildren(icon("copier")), 1800);
+      } catch {
+        status.textContent = "La copie n’est pas autorisée par le navigateur.";
+      }
+    });
+    bar.append(copy);
+
+    if (Number.isInteger(data.message_id) && app.dataset.opinionUrl) {
+      const useful = document.createElement("button");
+      useful.type = "button";
+      useful.className = "vm-chat-action";
+      useful.setAttribute("aria-pressed", "false");
+      useful.setAttribute("aria-label", "Réponse utile");
+      useful.title = "Réponse utile";
+      useful.append(icon("utile"));
+      const notUseful = document.createElement("button");
+      notUseful.type = "button";
+      notUseful.className = "vm-chat-action";
+      notUseful.setAttribute("aria-pressed", "false");
+      notUseful.setAttribute("aria-label", "Réponse pas utile");
+      notUseful.title = "Réponse pas utile";
+      notUseful.append(icon("pas-utile"));
+      const buttons = {useful, notUseful};
+      useful.addEventListener("click", () => sendOpinion(data.message_id, true, buttons));
+      notUseful.addEventListener("click", () => sendOpinion(data.message_id, false, buttons));
+      bar.append(useful, notUseful);
+    }
+
+    const timing = document.createElement("span");
+    timing.className = "vm-chat-action-meta";
+    timing.textContent = `Réponse en ${seconds} s`;
+    bar.append(timing);
+    body.append(bar);
+  }
+
+  function renderAnswer(data, seconds) {
     const insufficientContext = data.rag.status === "insufficient_context";
     // Demo option B: the Stub generator always abstains, so passages that were
     // really retrieved must not be presented as insufficient documents.
@@ -345,6 +514,7 @@
       message.body.append(sourceNotice);
     }
 
+    appendActions(message.article, message.body, data, seconds);
     stream.append(message.article);
   }
 
@@ -366,6 +536,8 @@
 
     status.textContent = "";
     clearWelcome();
+    lastQuestion = content;
+    const started = Date.now();
     const userMessage = makeMessage("user", content).article;
     const pendingMessage = makePendingMessage();
     stream.append(userMessage, pendingMessage);
@@ -447,12 +619,23 @@
         );
       }
 
+      const isNew = conversationId === null;
       conversationId = data.conversation_id;
+      if (isNew) registerConversation(conversationId, content);
+      const readingAbove = !isNearBottom();
       pendingMessage.remove();
-      renderAnswer(data);
-      if (input.value.trim() === content) input.value = "";
+      renderAnswer(data, Math.max(1, Math.round((Date.now() - started) / 1000)));
+      if (input.value.trim() === content) {
+        input.value = "";
+        autoGrow();
+      }
       status.textContent = "Réponse reçue.";
-      scrollToLatest();
+      if (readingAbove) {
+        unseenAnswers += 1;
+        updateScrollButton();
+      } else {
+        scrollToLatest();
+      }
     } catch (error) {
       pendingMessage.remove();
       userMessage.remove();
@@ -474,27 +657,52 @@
     }
   });
 
+  function autoGrow() {
+    input.style.height = "auto";
+    const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 22;
+    const maxHeight = lineHeight * 6 + 24;
+    input.style.height = `${Math.min(input.scrollHeight, maxHeight)}px`;
+    input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
+  }
+
+  input.addEventListener("input", autoGrow);
+
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       form.requestSubmit();
+      return;
+    }
+    // Up arrow in an empty field: take back the last question to correct it.
+    if (event.key === "ArrowUp" && !input.value && lastQuestion && !requestInFlight) {
+      event.preventDefault();
+      input.value = lastQuestion;
+      autoGrow();
+      input.setSelectionRange(input.value.length, input.value.length);
     }
   });
+
+  stream.addEventListener("scroll", updateScrollButton, {passive: true});
+  if (scrollDownButton) {
+    scrollDownButton.addEventListener("click", () => {
+      stream.scrollTo({top: stream.scrollHeight, behavior: "smooth"});
+      unseenAnswers = 0;
+      window.setTimeout(updateScrollButton, 400);
+    });
+  }
 
   document.querySelectorAll("[data-suggestion]").forEach((button) => {
     button.addEventListener("click", () => {
       if (requestInFlight) return;
       input.value = button.dataset.suggestion;
+      autoGrow();
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     });
   });
 
-  newConversationButton.addEventListener("click", () => {
-    if (requestInFlight) return;
-    conversationId = null;
-    stream.replaceChildren(welcome);
-    status.textContent = "Nouvelle conversation prête.";
-    input.focus();
-  });
+  // A reopened conversation starts at its latest message.
+  if (stream.querySelector(".vm-chat-message")) {
+    stream.scrollTop = stream.scrollHeight;
+  }
 })();

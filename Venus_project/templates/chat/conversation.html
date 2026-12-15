@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Conversation — Venus M2 — ESTM{% endblock %}
+{% block title %}{% if conversation %}{{ conversation.titre|truncatechars:60 }} — {% endif %}Venus — ESTM{% endblock %}
 {% block body_class %}vm-body vm-chat-body{% endblock %}
 
 {% block content %}
@@ -11,117 +11,99 @@
   data-message-url="{% url 'chat:message' %}"
   data-document-download-url="{% url 'knowledge:document-download' 0 %}"
   data-login-url="{% url 'users:login' %}"
+  data-opinion-url="{% url 'chat:avis' 0 %}"
+  data-conversation-url="{% url 'chat:conversation-ouvrir' 0 %}"
+  data-user-initials="{{ request.user.get_username|slice:':2'|upper }}"
   data-generation-disabled="{% if generation_disabled %}true{% else %}false{% endif %}"
   data-retrieval-configured="{% if retrieval_configured %}true{% else %}false{% endif %}"
+  {% if conversation %}data-conversation-id="{{ conversation.pk }}"{% endif %}
 >
-  <aside class="vm-chat-sidebar" aria-label="Navigation de Venus M2">
-    <a class="vm-chat-brand" href="{% url 'chat:conversation' %}" aria-label="Venus M2, accueil de la conversation">
-      <span class="vm-chat-brand-mark" aria-hidden="true">V</span>
-      <span class="vm-chat-brand-copy">
-        <span class="vm-chat-brand-name">Venus M2</span>
-        <span class="vm-chat-brand-institution">ESTM · espace documentaire</span>
-      </span>
-    </a>
-
-    <nav class="vm-chat-navigation" aria-label="Navigation principale">
-      <a class="vm-chat-nav-link" href="{% url 'chat:conversation' %}" aria-current="page">
-        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
-        <span>Conversation</span>
-      </a>
-      <a class="vm-chat-nav-link" href="{% url 'direction:informations' %}">
-        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
-        <span>Informations de l’école</span>
-      </a>
-      <a class="vm-chat-nav-link" href="{% url 'direction:reglement' %}">
-        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
-        <span>Règlement intérieur</span>
-      </a>
-      {% if vm_peut_gerer_decisions %}
-      <a class="vm-chat-nav-link" href="{% url 'direction:decision-liste' %}">
-        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
-        <span>Publier une décision</span>
-      </a>
-      {% endif %}
-      {% if vm_peut_gerer_evenements %}
-      <a class="vm-chat-nav-link" href="{% url 'direction:evenement-liste' %}">
-        <span class="vm-chat-nav-mark" aria-hidden="true">◇</span>
-        <span>Publier un événement</span>
-      </a>
-      {% endif %}
-    </nav>
-
-    <div class="vm-chat-sidebar-note">
-      <span class="vm-chat-note-mark" aria-hidden="true"></span>
-      <p>Les documents consultés restent soumis aux droits d’accès de votre compte.</p>
-    </div>
-
-    <form class="vm-chat-logout" method="post" action="{% url 'users:logout' %}">
-      {% csrf_token %}
-      <button type="submit">Déconnexion</button>
-    </form>
-  </aside>
+  {% include "partials/vm_sidebar.html" %}
 
   <main class="vm-chat-main">
     <header class="vm-chat-topbar">
-      <div class="vm-chat-topbar-copy">
-        <p class="vm-chat-kicker">ESTM <span aria-hidden="true">/</span> ASSISTANT DOCUMENTAIRE</p>
-        <h1>Votre espace de conversation</h1>
-      </div>
-      <button class="vm-chat-new-button" id="new-conversation" type="button">
-        <span aria-hidden="true">＋</span>
-        <span>Nouvelle conversation</span>
-      </button>
+      <h1 class="vm-chat-titre" data-vm-titre>{% if conversation %}{{ conversation.titre }}{% else %}Nouvelle conversation{% endif %}</h1>
+      {% if not retrieval_configured %}
+        <span class="vm-pill vm-pill--alerte vm-chat-demo-banner" role="note" title="L’assistant ne peut pas encore répondre à partir des documents ; prévenez l’administrateur.">{% include "partials/icone.html" with nom="alerte" %}Recherche documentaire non configurée</span>
+      {% endif %}
+      {% if generation_disabled %}
+        <span class="vm-pill vm-chat-demo-banner" role="note" title="Venus affiche les passages trouvés, sans rédiger de réponse.">{% include "partials/icone.html" with nom="info" %}Mode démonstration</span>
+      {% endif %}
+      {% if conversation %}
+        <form method="post" action="{% url 'chat:conversation-supprimer' conversation.pk %}" data-confirm-message="Supprimer cette conversation ?">
+          {% csrf_token %}
+          <button type="submit" class="vm-icon-btn" aria-label="Supprimer la conversation" title="Supprimer la conversation">
+            {% include "partials/icone.html" with nom="supprimer" %}
+          </button>
+        </form>
+      {% endif %}
+      <a class="vm-icon-btn" id="new-conversation" href="{% url 'chat:conversation' %}" aria-label="Nouvelle conversation" title="Nouvelle conversation">
+        {% include "partials/icone.html" with nom="nouvelle" %}
+      </a>
     </header>
 
-    {% if not retrieval_configured %}
-    <p class="vm-chat-session-note vm-chat-demo-banner" role="note">
-      <strong>Recherche documentaire non configurée :</strong> ce serveur n’utilise pas le modèle d’embeddings Qwen3 avec PostgreSQL.
-      L’assistant ne peut pas encore répondre à partir des documents ; prévenez l’administrateur.
-    </p>
-    {% endif %}
 
-    {% if generation_disabled %}
-    <p class="vm-chat-session-note vm-chat-demo-banner" role="note">
-      <strong>Mode démonstration :</strong> la génération de réponses est désactivée sur ce serveur.
-      Venus M2 recherche les passages documentaires autorisés et les affiche comme sources, sans rédiger de réponse.
-    </p>
-    {% endif %}
-
-    <section class="vm-chat-workspace" aria-label="Conversation avec Venus M2">
+    <section class="vm-chat-workspace" aria-label="Conversation avec Venus">
       <div
         class="vm-chat-stream"
         id="conversation-stream"
         role="log"
-        aria-label="Échanges de la session en cours"
+        aria-label="Échanges de la conversation"
         aria-live="polite"
         aria-relevant="additions text"
         aria-atomic="false"
       >
-        <div class="vm-chat-welcome" id="welcome-screen">
+        {% for message in messages_affiches %}
+          <article class="vm-chat-message vm-chat-message--{{ message.role }}">
+            <div class="vm-chat-message-heading">
+              <span class="vm-chat-message-mark" aria-hidden="true">{% if message.role == 'user' %}{{ request.user.get_username|slice:":2"|upper }}{% else %}V{% endif %}</span>
+              <h3>{% if message.role == 'user' %}Vous{% else %}Venus{% endif %}</h3>
+              <time class="vm-chat-message-time" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"d/m H:i" }}</time>
+            </div>
+            <div class="vm-chat-message-body">
+              <p>{{ message.content }}</p>
+              {% if message.sources %}
+                <section class="vm-chat-sources" aria-label="Sources consultées">
+                  <h4 class="vm-chat-sources-heading">Sources</h4>
+                  <ul class="vm-chat-source-list">
+                    {% regroup message.sources by title as par_document %}
+                    {% for groupe in par_document %}
+                      <li class="vm-chat-source-card">
+                        <h5>{{ groupe.grouper }}</h5>
+                        <a class="vm-chat-source-link" href="{% url 'knowledge:document-download' groupe.list.0.document_id %}">Consulter le document</a>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </section>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+
+        <div class="vm-chat-welcome" id="welcome-screen"{% if messages_affiches %} hidden{% endif %}>
           <div class="vm-chat-welcome-mark" aria-hidden="true">V</div>
-          <p class="vm-chat-welcome-eyebrow">VENUS M2 · ESTM</p>
-          <h2>Une question sur la vie de l’école&nbsp;?</h2>
-          <p class="vm-chat-welcome-copy">
-            Règlement intérieur, décisions de la Direction des études, événements de la vie étudiante :
-            posez votre question en langage naturel. Les réponses s’appuient sur les informations accessibles à votre compte.
-          </p>
+          <h2>Bonjour {{ request.user.first_name|default:request.user.get_username }}, que voulez-vous savoir&nbsp;?</h2>
           <div class="vm-chat-suggestions" aria-label="Suggestions de questions">
             <button type="button" class="vm-chat-suggestion" data-suggestion="Combien d’absences non justifiées sont tolérées dans un module ?">
-              <span aria-hidden="true">↗</span>
-              <span>Vérifier une règle du règlement intérieur</span>
+              <span class="vm-chat-suggestion-icon" aria-hidden="true">{% include "partials/icone.html" with nom="reglement" %}</span>
+              <span class="vm-chat-suggestion-q">Combien d’absences non justifiées sont tolérées&nbsp;?</span>
             </button>
             <button type="button" class="vm-chat-suggestion" data-suggestion="Quels sont les frais de la session de rattrapage ?">
-              <span aria-hidden="true">↗</span>
-              <span>Retrouver une décision de la Direction des études</span>
+              <span class="vm-chat-suggestion-icon vm-chat-suggestion-icon--blue" aria-hidden="true">{% include "partials/icone.html" with nom="decision" %}</span>
+              <span class="vm-chat-suggestion-q">Quels sont les frais de rattrapage&nbsp;?</span>
             </button>
             <button type="button" class="vm-chat-suggestion" data-suggestion="Quels sont les prochains événements de la vie étudiante ?">
-              <span aria-hidden="true">↗</span>
-              <span>Découvrir les prochains événements</span>
+              <span class="vm-chat-suggestion-icon vm-chat-suggestion-icon--amber" aria-hidden="true">{% include "partials/icone.html" with nom="evenement" %}</span>
+              <span class="vm-chat-suggestion-q">Quels sont les prochains événements&nbsp;?</span>
             </button>
           </div>
-          <p class="vm-chat-session-note">Seuls les échanges de cette page sont affichés. L’historique n’est pas rechargé après actualisation.</p>
         </div>
       </div>
+
+      <button class="vm-chat-scroll-down" id="scroll-down" type="button" hidden aria-label="Aller à la dernière réponse">
+        {% include "partials/icone.html" with nom="descendre" %}
+        <span class="vm-chat-scroll-badge" hidden></span>
+      </button>
 
       <div class="vm-chat-composer-wrap">
         <p class="vm-chat-status" id="chat-status" role="status" aria-live="polite"></p>
@@ -133,18 +115,15 @@
             name="message"
             rows="1"
             required
-            placeholder="Écrivez votre question…"
+            placeholder="Posez votre question…"
             autocomplete="off"
-            aria-describedby="composer-help"
+            aria-keyshortcuts="Enter"
           ></textarea>
           <button class="vm-chat-send" id="send-message" type="submit" aria-label="Envoyer la question">
             <span>Envoyer</span>
-            <span aria-hidden="true">↑</span>
+            {% include "partials/icone.html" with nom="envoyer" %}
           </button>
         </form>
-        <p class="vm-chat-composer-help" id="composer-help">
-          Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne
-        </p>
       </div>
     </section>
   </main>
@@ -152,5 +131,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script src="{% static 'js/venus-chat.js' %}" defer></script>
+  <script src="{% static 'js/venus-chat.js' %}?v={{ vm_v }}" defer></script>
 {% endblock %}

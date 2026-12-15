@@ -25,3 +25,29 @@ def fcfa(value):
     if value in (None, ''):
         return ''
     return f'{int(value):,}'.replace(',', ' ') + ' FCFA'
+
+
+_MOIS_COURTS = ('janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin',
+                'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.')
+
+
+@register.filter
+def mois_court(value):
+    """Short French month, for the date tiles of events: « déc. »."""
+    if not value:
+        return ''
+    if hasattr(value, 'tzinfo') and value.tzinfo is not None:
+        from django.utils import timezone
+        value = timezone.localtime(value)
+    return _MOIS_COURTS[value.month - 1]
+
+
+@register.filter
+def jour(value):
+    """Day of the month for the date tiles (local time for datetimes)."""
+    if not value:
+        return ''
+    if hasattr(value, 'tzinfo') and value.tzinfo is not None:
+        from django.utils import timezone
+        value = timezone.localtime(value)
+    return value.day

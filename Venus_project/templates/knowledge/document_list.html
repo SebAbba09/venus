@@ -1,142 +1,124 @@
 {% extends "knowledge/base.html" %}
-{% block title %}Bibliothèque documentaire{% endblock %}
+{% load static %}
+{% block title %}Bibliothèque — Gestion documentaire{% endblock %}
+
+{% block band %}
+<header class="vm-app-band">
+  <div class="vm-app-band-row">
+    <h1 class="vm-app-title">Bibliothèque</h1>
+    <div class="vm-app-band-actions">
+      <a href="{% url 'knowledge:document-create' %}" class="vm-btn vm-btn--primary">{% include "partials/icone.html" with nom="ajouter" %}<span>Nouveau document</span></a>
+    </div>
+  </div>
+</header>
+{% endblock %}
 
 {% block page_content %}
-<section class="vm-doc-panel vm-doc-panel--hero">
-  <div class="vm-doc-panel-header">
-    <div>
-      <p class="vm-doc-eyebrow">Bibliothèque</p>
-      <h1>Documents institutionnels</h1>
-    </div>
-    <a href="{% url 'knowledge:document-create' %}" class="vm-doc-button vm-doc-button--primary">Nouveau document</a>
+<div class="vm-gallery-toolbar">
+  <div class="vm-search vm-search--compact">
+    <span class="vm-search-icon" aria-hidden="true">{% include "partials/icone.html" with nom="chercher" %}</span>
+    <label class="vm-chat-sr-only" for="galerie-filtre">Filtrer par titre</label>
+    <input type="search" id="galerie-filtre" placeholder="Filtrer par titre…" autocomplete="off" data-galerie-recherche>
   </div>
-</section>
-
-<form method="get" class="vm-doc-filters" aria-label="Filtres de documents">
-  <div class="vm-doc-filter">
-    <label for="filter-status">Statut</label>
-    <select id="filter-status" name="status" onchange="this.form.submit()">
-      <option value="">— Tous —</option>
-      {% for val, label in status_choices %}
-        <option value="{{ val }}" {% if val == selected_status %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
+  <div class="vm-chips" role="group" aria-label="Statut des documents">
+    <button type="button" class="vm-chip" data-galerie-statut="" aria-pressed="true">Tous</button>
+    {% for val, label in status_choices %}
+      <button type="button" class="vm-chip" data-galerie-statut="{{ val }}" aria-pressed="false">{% if val == 'active' %}Publiés{% elif val == 'draft' %}Brouillons{% elif val == 'inactive' %}Désactivés{% elif val == 'archived' %}Archivés{% else %}{{ label }}{% endif %}</button>
+    {% endfor %}
   </div>
-
-  <div class="vm-doc-filter">
-    <label for="filter-access">Accès</label>
-    <select id="filter-access" name="access_level" onchange="this.form.submit()">
-      <option value="">— Tous —</option>
+  <form method="get" class="vm-gallery-access" aria-label="Filtre d’accès">
+    {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
+    <label class="vm-chat-sr-only" for="filter-access">Accès</label>
+    <select id="filter-access" name="access_level" data-auto-submit>
+      <option value="">Tous les accès</option>
       {% for val, label in access_choices %}
-        <option value="{{ val }}" {% if val == selected_access %}selected{% endif %}>{{ label }}</option>
+        <option value="{{ val }}" {% if val == selected_access %}selected{% endif %}>{% if val == 'student' %}Étudiants{% elif val == 'staff' %}Personnel{% elif val == 'admin' %}Administration{% elif val == 'private' %}Privé{% elif val == 'group' %}Groupes{% else %}{{ label }}{% endif %}</option>
       {% endfor %}
     </select>
-  </div>
-
-  {% if selected_status or selected_access %}
-    <a href="{% url 'knowledge:document-list' %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--compact">Effacer les filtres</a>
-  {% endif %}
-</form>
+  </form>
+</div>
 
 {% if doc_list %}
-<section class="vm-doc-panel">
-  <div class="vm-doc-table-wrap">
-    <table class="vm-doc-table" aria-label="Liste des documents">
-      <thead>
-        <tr>
-          <th scope="col">Titre</th>
-          <th scope="col">Catégorie</th>
-          <th scope="col">Statut</th>
-          <th scope="col">Accès</th>
-          <th scope="col">Propriétaire</th>
-          <th scope="col">Version courante</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for entry in doc_list %}
-        {% with doc=entry.document ver=entry.current_version %}
-        <tr>
-          <td data-label="Titre">
-            <div class="vm-doc-title-block">
-              <strong>{{ entry.display_title }}</strong>
-              {% if not entry.masked and doc.description %}
-                <span>{{ doc.description|truncatechars:110 }}</span>
-              {% endif %}
-            </div>
-          </td>
-          <td data-label="Catégorie">{% if entry.masked %}<em>masquée</em>{% else %}{{ doc.category.name }}{% endif %}</td>
-          <td data-label="Statut">
-            <span class="vm-doc-badge vm-doc-badge--{{ doc.status }}">{{ doc.get_status_display }}</span>
-          </td>
-          <td data-label="Accès">{{ doc.get_access_level_display }}</td>
-          <td data-label="Propriétaire">{% if entry.masked %}<em>masqué</em>{% else %}{{ doc.owner.username|default:"—" }}{% endif %}</td>
-          <td data-label="Version courante">
-            {% if ver %}
-              <span class="vm-doc-version">v{{ ver.version_number }}{% if not entry.masked %} — {{ ver.original_filename }}{% endif %}</span>
-              <span class="vm-doc-etat vm-doc-etat--{{ entry.etat }}"{% if entry.erreur %} title="{{ entry.erreur }}"{% endif %}>{{ entry.etat_label }}</span>
-            {% else %}
-              <em>Aucune version</em>
-            {% endif %}
-          </td>
-          <td data-label="Actions">
-            <div class="vm-doc-actions">
-              {% if entry.managed %}
-                <span class="vm-doc-pill" title="Règlement chargé depuis le corpus, ou document généré depuis une décision ou un événement">Géré par l’application</span>
+<ul class="vm-gallery" data-galerie aria-label="Documents ({{ doc_list|length }})">
+  {% for entry in doc_list %}
+  {% with doc=entry.document ver=entry.current_version %}
+  <li class="vm-tile vm-tile--{% if entry.masked %}masque{% else %}{{ doc.nature }}{% endif %}" data-statut="{{ doc.status }}" data-titre="{{ entry.display_title|lower }}">
+    <div class="vm-tile-cover" aria-hidden="true">
+      {% if entry.masked %}{% include "partials/icone.html" with nom="fichier" %}
+      {% elif doc.nature == 'reglement' %}{% include "partials/icone.html" with nom="reglement" %}
+      {% elif doc.nature == 'decision' %}{% include "partials/icone.html" with nom="decision" %}
+      {% elif doc.nature == 'evenement' %}{% include "partials/icone.html" with nom="evenement" %}
+      {% else %}{% include "partials/icone.html" with nom="document" %}{% endif %}
+      {% if ver %}<span class="vm-tile-version">v{{ ver.version_number }}</span>{% endif %}
+    </div>
+    <div class="vm-tile-body">
+      <h2 class="vm-tile-title"><span class="vm-tile-focus" tabindex="0">{{ entry.display_title }}</span></h2>
+      <p class="vm-tile-meta">
+        {% if entry.masked %}<em>document privé masqué</em>{% else %}{{ doc.category.name }} · {% if doc.access_level == 'student' %}Étudiants{% elif doc.access_level == 'staff' %}Personnel{% elif doc.access_level == 'admin' %}Administration{% elif doc.access_level == 'private' %}Privé{% elif doc.access_level == 'group' %}Groupes{% else %}{{ doc.get_access_level_display }}{% endif %}{% endif %}
+      </p>
+      <div class="vm-tile-tags">
+        <span class="vm-doc-badge vm-doc-badge--{{ doc.status }}">{% if doc.status == 'active' %}Publié{% elif doc.status == 'draft' %}Brouillon{% elif doc.status == 'inactive' %}Désactivé{% elif doc.status == 'archived' %}Archivé{% else %}{{ doc.get_status_display }}{% endif %}</span>
+        {% if ver %}
+          <span class="vm-doc-etat vm-doc-etat--{{ entry.etat }}"{% if entry.erreur %} title="{{ entry.erreur }}"{% endif %}>{{ entry.etat_label }}</span>
+        {% else %}
+          <span class="vm-doc-etat">Aucune version</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="vm-tile-actions">
+      {% if ver and not entry.masked %}
+        <a href="{% url 'knowledge:document-apercu' doc.pk %}" class="vm-btn vm-btn--ghost vm-btn--small">{% include "partials/icone.html" with nom="apercu" %}<span>Aperçu</span></a>
+        <a href="{% url 'knowledge:document-download' doc.pk %}" class="vm-btn vm-btn--ghost vm-btn--small">{% include "partials/icone.html" with nom="telecharger" %}<span>Télécharger</span></a>
+      {% endif %}
+      {% if entry.managed %}
+        <span class="vm-doc-pill" title="Règlement chargé depuis le corpus, ou document généré depuis une décision ou un événement">Géré par l’application</span>
+      {% else %}
+        <details class="vm-menu">
+          <summary class="vm-icon-btn" aria-label="Autres actions" title="Autres actions">{% include "partials/icone.html" with nom="plus-actions" %}</summary>
+          <div class="vm-menu-list">
+            <a href="{% url 'knowledge:document-upload' doc.pk %}" class="vm-menu-item">{% include "partials/icone.html" with nom="televerser" %}Nouvelle version</a>
+            {% if doc.status != 'active' %}
+              {% if ver %}
+                <form method="post" action="{% url 'knowledge:document-publish' doc.pk %}" class="vm-doc-action-form">
+                  {% csrf_token %}
+                  <button type="submit" class="vm-menu-item vm-doc-button--success" data-confirm-message="Publier « {{ entry.display_title }} » ?">{% include "partials/icone.html" with nom="validation" %}Publier</button>
+                </form>
               {% else %}
-                <a href="{% url 'knowledge:document-upload' doc.pk %}" class="vm-doc-button vm-doc-button--secondary vm-doc-button--small">Upload</a>
+                <span class="vm-menu-item vm-menu-item--off vm-doc-button--disabled" title="Téléversez d’abord un fichier avant de pouvoir publier">Publier (aucune version)</span>
               {% endif %}
-
-              {% if ver and not entry.masked %}
-                <a href="{% url 'knowledge:document-download' doc.pk %}" class="vm-doc-button vm-doc-button--primary vm-doc-button--small">Télécharger</a>
-              {% endif %}
-
-              {% if not entry.managed %}
-              {% if doc.status != 'active' %}
-                {% if ver %}
-                  <form method="post" action="{% url 'knowledge:document-publish' doc.pk %}" class="vm-doc-action-form">
-                    {% csrf_token %}
-                    <button type="submit" class="vm-doc-button vm-doc-button--success vm-doc-button--small" data-confirm-message="Publier « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
-                      Publier
-                    </button>
-                  </form>
-                {% else %}
-                  <span class="vm-doc-button vm-doc-button--neutral vm-doc-button--small vm-doc-button--disabled" title="Upload d'abord un fichier avant de pouvoir publier">
-                    Publier (aucune version)
-                  </span>
-                {% endif %}
-              {% endif %}
-
-              {% if doc.status == 'active' %}
-                <form method="post" action="{% url 'knowledge:document-deactivate' doc.pk %}" class="vm-doc-action-form">
-                  {% csrf_token %}
-                  <button type="submit" class="vm-doc-button vm-doc-button--warning vm-doc-button--small" data-confirm-message="Désactiver « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
-                    Désactiver
-                  </button>
-                </form>
-              {% endif %}
-
-              {% if doc.status != 'archived' %}
-                <form method="post" action="{% url 'knowledge:document-archive' doc.pk %}" class="vm-doc-action-form">
-                  {% csrf_token %}
-                  <button type="submit" class="vm-doc-button vm-doc-button--danger vm-doc-button--small" data-confirm-message="Archiver « {{ entry.display_title }} » ?" onclick="return confirm(this.dataset.confirmMessage);">
-                    Archiver
-                  </button>
-                </form>
-              {% endif %}
-              {% endif %}
-            </div>
-          </td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+            {% endif %}
+            {% if doc.status == 'active' %}
+              <form method="post" action="{% url 'knowledge:document-deactivate' doc.pk %}" class="vm-doc-action-form">
+                {% csrf_token %}
+                <button type="submit" class="vm-menu-item" data-confirm-message="Désactiver « {{ entry.display_title }} » ?">{% include "partials/icone.html" with nom="fermer" %}Désactiver</button>
+              </form>
+            {% endif %}
+            {% if doc.status != 'archived' %}
+              <form method="post" action="{% url 'knowledge:document-archive' doc.pk %}" class="vm-doc-action-form">
+                {% csrf_token %}
+                <button type="submit" class="vm-menu-item vm-menu-item--danger" data-confirm-message="Archiver « {{ entry.display_title }} » ?">{% include "partials/icone.html" with nom="supprimer" %}Archiver</button>
+              </form>
+            {% endif %}
+          </div>
+        </details>
+      {% endif %}
+    </div>
+  </li>
+  {% endwith %}
+  {% endfor %}
+</ul>
+<div class="vm-empty" data-galerie-vide hidden>
+  {% include "partials/icone.html" with nom="chercher" %}
+  <p>Aucun document ne correspond à ce filtre.</p>
+</div>
 {% else %}
-  <section class="vm-doc-panel vm-doc-panel--empty">
+  <div class="vm-empty">
+    {% include "partials/icone.html" with nom="bibliotheque" %}
     <p>Aucun document trouvé{% if selected_status or selected_access %} avec ces filtres{% endif %}.</p>
-  </section>
+  </div>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/venus-bibliotheque.js' %}?v={{ vm_v }}" defer></script>
 {% endblock %}
