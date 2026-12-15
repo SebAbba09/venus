@@ -5,6 +5,7 @@
   Règlement, Téléverser, Validation, Membres and Administration are small links
   at the bottom, above the account.
 {% endcomment %}
+{% load chat_fr %}
 {% with nom_vue=request.resolver_match.url_name espace=request.resolver_match.namespace %}
 <aside class="vm-side" id="vm-side" aria-label="Navigation de Venus">
   <div class="vm-side-top">
@@ -29,13 +30,16 @@
   <div class="vm-side-panneau" id="vm-side-panneau">
     <div class="vm-side-actions">
       <a class="vm-side-item vm-side-item--fort" href="{% url 'chat:conversation' %}" title="Nouvelle conversation">
-        {% include "partials/icone.html" with nom="nouvelle" %}<span class="vm-side-txt">Nouvelle conversation</span>
+        {% include "partials/icone.html" with nom="ajouter" %}<span class="vm-side-txt">Nouvelle conversation</span>
+        <span class="vm-side-fin" aria-hidden="true">{% include "partials/icone.html" with nom="nouvelle" %}</span>
       </a>
-      <a class="vm-side-item" href="{% url 'chat:recherche' %}" title="Rechercher"{% if nom_vue == 'recherche' %} aria-current="page"{% endif %}>
-        {% include "partials/icone.html" with nom="chercher" %}<span class="vm-side-txt">Rechercher</span>
+      <a class="vm-side-item vm-side-recherche" href="{% url 'chat:recherche' %}" title="Rechercher une discussion (Ctrl K)" aria-keyshortcuts="Control+K" data-vm-recherche{% if nom_vue == 'recherche' %} aria-current="page"{% endif %}>
+        {% include "partials/icone.html" with nom="chercher" %}<span class="vm-side-txt">Rechercher une discussion…</span>
+        <kbd class="vm-side-fin vm-side-kbd">Ctrl K</kbd>
       </a>
     </div>
 
+    <h2 class="vm-side-titre">Navigation</h2>
     <nav class="vm-side-nav" aria-label="Navigation principale">
       <a class="vm-side-item" href="{% url 'direction:informations' %}" title="Informations"{% if nom_vue == 'informations' %} aria-current="page"{% endif %}>
         {% include "partials/icone.html" with nom="informations" %}<span class="vm-side-txt">Informations</span>
@@ -62,7 +66,7 @@
         <h2 class="vm-side-titre">Récentes</h2>
         <ul data-vm-recentes>
           {% for c in vm_conversations_recentes %}
-            <li><a class="vm-side-conv" href="{% url 'chat:conversation-ouvrir' c.pk %}"{% if conversation and conversation.pk == c.pk %} aria-current="page"{% endif %} title="{{ c.titre }}">{{ c.titre }}</a></li>
+            <li><a class="vm-side-conv" href="{% url 'chat:conversation-ouvrir' c.pk %}"{% if conversation and conversation.pk == c.pk %} aria-current="page"{% endif %} title="{{ c.titre }}">{% include "partials/icone.html" with nom="horloge" %}<span class="vm-side-conv-titre">{{ c.titre }}</span><time class="vm-side-conv-temps" datetime="{{ c.updated_at|date:'c' }}">{{ c.updated_at|depuis_court }}</time></a></li>
           {% endfor %}
         </ul>
       </section>
@@ -74,7 +78,8 @@
     {% endif %}
 
     <div class="vm-side-bas">
-      <nav class="vm-side-discret" aria-label="Autres pages">
+      <h2 class="vm-side-titre">Ressources &amp; gestion</h2>
+      <nav class="vm-side-discret" aria-label="Ressources et gestion">
         <a class="vm-side-item vm-side-item--discret" href="{% url 'direction:reglement' %}" title="Règlement"{% if nom_vue == 'reglement' %} aria-current="page"{% endif %}>
           {% include "partials/icone.html" with nom="reglement" %}<span class="vm-side-txt">Règlement</span>
         </a>
@@ -103,7 +108,10 @@
 
       <div class="vm-side-user">
         <span class="vm-side-avatar" aria-hidden="true">{{ request.user.get_username|slice:":2"|upper }}</span>
-        <span class="vm-side-user-name" title="{{ vm_role }}">{{ request.user.get_full_name|default:request.user.get_username }}</span>
+        <span class="vm-side-user-id">
+          <span class="vm-side-user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>
+          <span class="vm-side-user-role">{{ vm_role }}</span>
+        </span>
         <button type="button" class="vm-side-icon-btn vm-theme-btn" data-theme-cycle aria-label="Thème : automatique" title="Thème : automatique">
           <span class="vm-theme-ico vm-theme-ico--auto">{% include "partials/icone.html" with nom="ecran" %}</span>
           <span class="vm-theme-ico vm-theme-ico--clair">{% include "partials/icone.html" with nom="soleil" %}</span>

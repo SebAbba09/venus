@@ -31,6 +31,8 @@ def main(argv=None):
         trusted_proxy_headers={'x-forwarded-proto', 'x-forwarded-for'},
         clear_untrusted_proxy_headers=True,
         ident='Venus',
+        # Live answers: send each piece at once instead of grouping 18 kB.
+        send_bytes=1,
     )
 
 

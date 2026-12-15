@@ -104,7 +104,7 @@
     --accent-2: #74c79a;
     --lilac-soft: #241f3d;
     --lilac: #b3a6ee;
-    shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
   --shadow-lg: 0 16px 40px rgb(0 0 0 / 45%);
   --ring: 0 0 0 3px rgb(126 167 223 / 35%);
@@ -4790,4 +4790,492 @@ html {
 
 .vm-regl--large .vm-regl-article {
   scroll-margin-top: 4px;
+}
+
+/* Réponse en cours d'écriture (15/12, v13). */
+.vm-chat-live {
+  margin: 8px 0 0;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.vm-chat-live::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--primary);
+  animation: vm-curseur 1s steps(2) infinite;
+}
+
+@keyframes vm-curseur {
+  50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vm-chat-live::after {
+    animation: none;
+  }
+}
+
+.vm-chat-message--live .vm-chat-typing,
+.vm-chat-message--live .vm-chat-pending-time {
+  display: none;
+}
+
+
+/* =====================================================================================
+   Assistant d'après le modèle du 15/12/2026 (v15) : volet en sections titrées,
+   recherche avec raccourci, récentes horodatées ; accueil en cartes ; saisie
+   large et avertissement.  Clair et sombre.
+   ===================================================================================== */
+
+.vm-side-brand-mark {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent),
+              0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.vm-side-fin {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.vm-side-fin .vm-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.vm-side-recherche {
+  min-height: 36px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+.vm-side-kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.vm-side-actions {
+  gap: 8px;
+}
+
+.vm-side-titre {
+  margin: 6px 10px 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vm-side-panneau {
+  gap: 6px;
+}
+
+.vm-side-nav {
+  margin-bottom: 8px;
+}
+
+.vm-side-recentes,
+.vm-side-bas {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.vm-side-conv {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.vm-side-conv .vm-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.vm-side-conv-titre {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vm-side-conv-temps {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* Ressources & gestion: same size as the navigation, under a title. */
+.vm-side-item--discret {
+  min-height: 36px;
+  gap: 11px;
+  padding: 7px 10px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.vm-side-item--discret .vm-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 1;
+}
+
+.vm-side-item--discret:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.vm-side-item--discret[aria-current="page"] {
+  background: var(--primary-soft);
+}
+
+.vm-side-user {
+  padding: 10px 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.vm-side-user-id {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+
+.vm-side-user-role {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-volet="replie"] .vm-side-titre,
+html[data-volet="replie"] .vm-side-fin,
+html[data-volet="replie"] .vm-side-user-id {
+  display: none;
+}
+
+html[data-volet="replie"] .vm-side-user {
+  border-top: 0;
+}
+
+@media (max-width: 860px) {
+  html[data-volet="replie"] .vm-side-titre,
+  html[data-volet="replie"] .vm-side-user-id {
+    display: revert;
+  }
+
+  html[data-volet="replie"] .vm-side-fin {
+    display: inline-flex;
+  }
+}
+
+/* En-tête de l'assistant. */
+.vm-chat-topbar {
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vm-btn-contour {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.vm-btn-contour:hover {
+  border-color: var(--primary);
+}
+
+.vm-btn-contour .vm-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+
+.vm-chat-topbar .vm-chat-demo-banner {
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* Accueil. */
+.vm-chat-welcome {
+  gap: 14px;
+  width: min(100%, 900px);
+  margin-top: clamp(20px, 9vh, 96px);
+}
+
+.vm-chat-welcome-mark {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--primary) 80%, #ffffff), var(--primary));
+  font-size: 26px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent),
+              0 0 0 7px color-mix(in srgb, var(--primary) 12%, transparent),
+              0 12px 36px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+.vm-chat-welcome h2 {
+  font-size: clamp(26px, 3.2vw, 36px);
+  font-weight: 700;
+}
+
+.vm-chat-welcome-sous {
+  margin: -4px 0 10px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.vm-chat-suggestions {
+  gap: 14px;
+}
+
+.vm-chat-suggestion {
+  --c: var(--accent-text);
+  --c-fond: var(--accent-soft);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+}
+
+.vm-chat-suggestion--bleu {
+  --c: var(--primary);
+  --c-fond: var(--primary-soft);
+}
+
+.vm-chat-suggestion--ambre {
+  --c: var(--warn);
+  --c-fond: var(--warn-soft);
+}
+
+.vm-chat-suggestion:hover,
+.vm-chat-suggestion:focus-visible {
+  border-color: color-mix(in srgb, var(--c) 55%, var(--border));
+}
+
+.vm-chat-suggestion-haut {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.vm-chat-suggestion .vm-chat-suggestion-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+  background: var(--c-fond);
+  color: var(--c);
+}
+
+.vm-chat-suggestion-tag {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 999px;
+  background: var(--c-fond);
+  color: var(--c);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vm-chat-suggestion-q {
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.vm-chat-suggestion-d {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.vm-chat-suggestion-cta {
+  margin-top: auto;
+  padding-top: 8px;
+  color: var(--c);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.vm-chat-raccourcis {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.vm-chat-raccourci {
+  padding: 6px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.vm-chat-raccourci:hover,
+.vm-chat-raccourci:focus-visible {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+@media (max-width: 1099px) {
+  .vm-chat-suggestion-cta {
+    display: none;
+  }
+}
+
+/* Saisie. */
+.vm-chat-composer {
+  width: min(100%, 820px);
+  padding: 9px 9px 9px 18px;
+  border-radius: 16px;
+}
+
+.vm-chat-status,
+.vm-chat-avertissement {
+  width: min(100%, 820px);
+}
+
+.vm-chat-avertissement {
+  margin: 8px auto 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vm-chat-suggestion:hover {
+    transform: none;
+  }
+}
+
+.vm-side-actions > *,
+.vm-side-nav > *,
+.vm-side-discret > * {
+  min-width: 0;
+}
+
+.vm-side-recherche .vm-side-txt,
+.vm-side-item--fort .vm-side-txt {
+  flex: 1;
+}
+
+/* Téléphone : cartes compactes (icône et question sur une ligne). */
+@media (max-width: 699px) {
+  .vm-chat-welcome {
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .vm-chat-welcome-mark {
+    width: 52px;
+    height: 52px;
+    font-size: 22px;
+  }
+
+  .vm-chat-suggestions {
+    gap: 8px;
+  }
+
+  .vm-chat-suggestion {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+
+  .vm-chat-suggestion-haut {
+    margin: 0;
+  }
+
+  .vm-chat-suggestion-tag,
+  .vm-chat-suggestion-d,
+  .vm-chat-suggestion-cta {
+    display: none;
+  }
+
+  .vm-chat-suggestion-q {
+    font-size: 14.5px;
+  }
+}
+
+@media (max-width: 699px), (pointer: coarse) {
+  .vm-side-kbd {
+    display: none;
+  }
+}
+
+/* Bouton « Arrêter » pendant la réponse (15/12, v16). */
+.vm-chat-send-ico {
+  display: grid;
+  place-items: center;
+}
+
+.vm-chat-send-ico--arreter,
+.vm-chat-send--arreter .vm-chat-send-ico--envoyer {
+  display: none;
+}
+
+.vm-chat-send--arreter .vm-chat-send-ico--arreter {
+  display: grid;
+}
+
+.vm-chat-send--arreter {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.vm-chat-send--arreter:hover:not(:disabled) {
+  background: var(--text-2);
+}
+
+.vm-chat-send--arreter .vm-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.vm-chat-error[data-kind="stopped"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-2);
 }

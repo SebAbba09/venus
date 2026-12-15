@@ -1,9 +1,12 @@
 import json
 import logging
+import queue
+import threading
+import time
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -12,8 +15,16 @@ from django.db import transaction
 
 from .sources import enrichir_sources, grouper_sources
 from .models import AvisReponse, Conversation, Message
-from .rag import INSUFFICIENT_CONTEXT_MESSAGE, answer_with_retrieval
-from .services import GeneratorConfigurationError, get_generator
+from .file_generation import FILE_GENERATIONS
+from .rag import (
+    INSUFFICIENT_CONTEXT_MESSAGE,
+    RagOutcome,
+    answer_with_retrieval,
+    finaliser_reponse,
+    generation_kwargs,
+    preparer_reponse,
+)
+from .services import _REFUSAL_OPENING, GeneratorConfigurationError, get_generator
 
 
 logger = logging.getLogger(__name__)
@@ -173,9 +184,8 @@ def _parse_conversation_id(value):
     return candidate
 
 
-@login_required
-@require_http_methods(["POST"])
-def message_view(request):
+def _lire_demande(request):
+    """Validate the posted question: (content, conversation, history, generator) or an error response."""
     try:
         payload = json.loads(request.body)
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -224,18 +234,17 @@ def message_view(request):
             },
             status=503,
         )
-    outcome = answer_with_retrieval(
-        content.strip(), request.user, recent_messages, generator
-    )
+    return content.strip(), conversation, recent_messages, generator
+
+
+def _resultat(request, content, conversation, outcome):
+    """Save the exchange; return (payload, http status)."""
     if outcome.status == "error":
         code = outcome.error_code or "rag_unavailable"
-        return JsonResponse(
-            {
-                "error": ERROR_MESSAGES.get(code, "Document response temporarily unavailable."),
-                "code": code,
-            },
-            status=503,
-        )
+        return {
+            "error": ERROR_MESSAGES.get(code, "Document response temporarily unavailable."),
+            "code": code,
+        }, 503
     if outcome.status == "insufficient_context":
         response_text = INSUFFICIENT_CONTEXT_MESSAGE
         response_model = "rag-abstention"
@@ -252,7 +261,7 @@ def message_view(request):
         Message.objects.create(
             conversation=conversation,
             role=Message.Role.USER,
-            content=content.strip(),
+            content=content,
         )
         assistant_message = Message.objects.create(
             conversation=conversation,
@@ -266,24 +275,153 @@ def message_view(request):
         conversation.updated_at = timezone.now()
         conversation.save(update_fields=["titre", "updated_at"])
 
-    return JsonResponse(
-        {
-            "conversation_id": conversation.id,
-            # Lets the page send « utile / pas utile » on this answer.
-            "message_id": assistant_message.id,
-            "response": response_text,
-            "model": response_model,
-            "backend": response_backend or "rag-abstention",
-            "sources": sources,
-            "rag": {
-                "status": outcome.status,
-                "retrieved_count": outcome.retrieved_count,
-                "coverage": getattr(outcome, "coverage", None),
-                "mode": getattr(outcome, "mode", None),
-                "truncated": bool(getattr(outcome, "truncated", False)),
-            },
-        }
-    )
+    return {
+        "conversation_id": conversation.id,
+        # Lets the page send « utile / pas utile » on this answer.
+        "message_id": assistant_message.id,
+        "response": response_text,
+        "model": response_model,
+        "backend": response_backend or "rag-abstention",
+        "sources": sources,
+        "rag": {
+            "status": outcome.status,
+            "retrieved_count": outcome.retrieved_count,
+            "coverage": getattr(outcome, "coverage", None),
+            "mode": getattr(outcome, "mode", None),
+            "truncated": bool(getattr(outcome, "truncated", False)),
+        },
+    }, 200
+
+
+@login_required
+@require_http_methods(["POST"])
+def message_view(request):
+    demande = _lire_demande(request)
+    if isinstance(demande, HttpResponse):
+        return demande
+    content, conversation, recent_messages, generator = demande
+    outcome = answer_with_retrieval(content, request.user, recent_messages, generator)
+    payload, status = _resultat(request, content, conversation, outcome)
+    return JsonResponse(payload, status=status)
+
+
+def _evenement(type_, **donnees):
+    return f"data: {json.dumps({'type': type_, **donnees}, ensure_ascii=False)}\n\n"
+
+
+def _montrable(texte):
+    """While writing, never show what may turn into an abstention."""
+    debut = texte.lstrip()
+    if len(debut) < 24 or debut.startswith("[") or "INSUFFICIENT" in texte.upper():
+        return False
+    return not _REFUSAL_OPENING.match(debut)
+
+
+def _ecrire_en_fond(generator, kwargs, morceaux, arret, file, ticket):
+    """Run the model, pass its pieces on, stop as soon as the page has left."""
+    flux = None
+    try:
+        flux = generator.generate_stream(**kwargs)
+        for genre, valeur in flux:
+            if arret.is_set():
+                break
+            morceaux.put((genre, valeur))
+    except Exception:
+        if not arret.is_set():
+            logger.exception("RAG generation error")
+        morceaux.put(("erreur", None))
+    finally:
+        if flux is not None:
+            flux.close()  # closes the connection: llama-server stops writing
+        file.sortir(ticket)
+        morceaux.put(("termine", None))
+
+
+@login_required
+@require_http_methods(["POST"])
+def message_flux_view(request):
+    """Same answer as message_view, sent as server-sent events (15/12/2026).
+
+    Events: « attente » (questions before this one), « redaction » (the model
+    starts), « texte » (pieces of the answer, a preview only), then « fin »
+    with the same payload as message_view (authoritative) or « erreur ».
+    """
+    demande = _lire_demande(request)
+    if isinstance(demande, HttpResponse):
+        return demande
+    content, conversation, recent_messages, generator = demande
+    user = request.user
+
+    def evenements():
+        outcome, preparation = preparer_reponse(content, user, recent_messages, generator)
+        if outcome is None:
+            file = FILE_GENERATIONS
+            intervalle = float(getattr(settings, "M2_ATTENTE_INTERVALLE_SECONDES", 1.0))
+            limite = time.monotonic() + float(getattr(settings, "M2_ATTENTE_MAX_SECONDES", 300))
+            ticket = file.entrer()
+            arret = threading.Event()
+            fil = None
+            try:
+                while not file.essayer_demarrer(ticket, intervalle):
+                    if time.monotonic() > limite:
+                        outcome = RagOutcome("error", None, [], len(preparation.results),
+                                             "generation_unavailable")
+                        break
+                    yield _evenement("attente", position=file.position(ticket))
+                if outcome is None:
+                    # The model writes in a thread of its own; this loop sends a
+                    # sign of life every second, so that a page that left (button
+                    # « Arrêter », closed tab) is noticed even while the model is
+                    # still reading the passages.  The thread gives the turn back
+                    # once the model has really stopped.
+                    morceaux = queue.Queue()
+                    fil = threading.Thread(
+                        target=_ecrire_en_fond,
+                        args=(generator, generation_kwargs(preparation, recent_messages),
+                              morceaux, arret, file, ticket),
+                        daemon=True,
+                    )
+                    fil.start()
+                    yield _evenement("redaction")
+                    texte, envoye, response, echec = "", 0, None, False
+                    while True:
+                        try:
+                            genre, valeur = morceaux.get(timeout=intervalle)
+                        except queue.Empty:
+                            yield ":\n\n"
+                            continue
+                        if genre == "delta":
+                            texte += valeur
+                            if _montrable(texte):
+                                yield _evenement("texte", delta=texte[envoye:])
+                                envoye = len(texte)
+                            else:
+                                yield ":\n\n"
+                        elif genre == "fin":
+                            response = valeur
+                        elif genre == "erreur":
+                            echec = True
+                        else:  # "termine"
+                            break
+                    if echec or response is None:
+                        outcome = RagOutcome("error", None, [], len(preparation.results),
+                                             "generation_unavailable")
+                    else:
+                        outcome = finaliser_reponse(preparation, response)
+            finally:
+                if fil is None:
+                    file.sortir(ticket)
+                else:
+                    # Page gone or answer done: the thread stops the model, then
+                    # leaves the line.
+                    arret.set()
+        payload, status = _resultat(request, content, conversation, outcome)
+        yield _evenement("fin" if status == 200 else "erreur", **payload)
+
+    reponse = StreamingHttpResponse(evenements(), content_type="text/event-stream; charset=utf-8")
+    reponse["Cache-Control"] = "no-cache"
+    reponse["X-Accel-Buffering"] = "no"
+    return reponse
 
 
 @login_required

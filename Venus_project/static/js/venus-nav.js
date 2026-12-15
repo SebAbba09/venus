@@ -26,6 +26,16 @@
   });
   if (voile) voile.addEventListener("click", function () { ouvrir(false); });
   document.addEventListener("keydown", function (evenement) {
+    // Ctrl K (⌘ K on a Mac): search the conversations.
+    if ((evenement.ctrlKey || evenement.metaKey) && !evenement.altKey && !evenement.shiftKey
+        && evenement.key.toLowerCase() === "k") {
+      var recherche = document.querySelector("[data-vm-recherche]");
+      if (recherche) {
+        evenement.preventDefault();
+        window.location.href = recherche.href;
+      }
+      return;
+    }
     if (evenement.key === "Escape" && bouton.getAttribute("aria-expanded") === "true") {
       ouvrir(false);
       bouton.focus();

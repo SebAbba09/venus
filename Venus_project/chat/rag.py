@@ -4,6 +4,9 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from django.conf import settings
+
+from chat import file_generation, memoire
 from chat.services import GeneratedResponse
 from chat.structured import structured_list_answer
 from knowledge.retrieval import (
@@ -99,7 +102,48 @@ def _source_for(result):
     }
 
 
-def _build_context(results, max_context_chars=MAX_CONTEXT_CHARS):
+def nombre_passages():
+    """Passages given to the model (M2_RAG_NOMBRE_PASSAGES, 3 by default)."""
+    return max(1, int(getattr(settings, "M2_RAG_NOMBRE_PASSAGES", 3) or 3))
+
+
+def taille_contexte():
+    """Characters of passages given to the model (M2_RAG_CONTEXTE_MAX_CARACTERES)."""
+    return max(500, int(getattr(settings, "M2_RAG_CONTEXTE_MAX_CARACTERES", MAX_CONTEXT_CHARS)
+                        or MAX_CONTEXT_CHARS))
+
+
+# A source reference written by the model: [Source 2], [Sources 1, 3],
+# [Source 1 — Règlement…], but also leftovers such as [Source N] or [Source].
+_MARQUE_SOURCE = re.compile(r"[ \t]*\[\s*(?:sources?|extraits?)\b([^\[\]\n]*)\]", re.IGNORECASE)
+_NUMEROS_SOURCE = re.compile(
+    r"^\s*(\d+(?:\s*(?:,|;|et|&)\s*\d+)*)\s*(?:[—–:-].*)?$", re.IGNORECASE)
+
+
+def nettoyer_marques_sources(texte, nb_sources):
+    """Keep the references to sources really given to the model, drop the others.
+
+    The model sometimes copies the placeholder of its instructions ([Source N]) or
+    cites a number that was not in its passages; those marks mean nothing to the
+    reader and are removed.  Valid marks are written in one form: [Source 2].
+    """
+    def remplacer(trouve):
+        numeros = _NUMEROS_SOURCE.match(trouve.group(1))
+        if numeros:
+            valeurs = [int(n) for n in re.findall(r"\d+", numeros.group(1))]
+            if valeurs and all(1 <= n <= nb_sources for n in valeurs):
+                liste = ", ".join(str(n) for n in dict.fromkeys(valeurs))
+                return f" [Source{'s' if len(valeurs) > 1 else ''} {liste}]"
+        return ""
+
+    # The spaces before a removed mark go with it; the rest of the text (French
+    # spacing before « : », list indentation) is left as written.
+    texte = _MARQUE_SOURCE.sub(remplacer, texte)
+    return "\n".join(ligne.rstrip() for ligne in texte.split("\n")).strip()
+
+
+def _construire_contexte(results, max_context_chars=MAX_CONTEXT_CHARS):
+    """Return the passages block and how many sources it holds."""
     sections = []
     for index, result in enumerate(results, start=1):
         section = (
@@ -113,29 +157,42 @@ def _build_context(results, max_context_chars=MAX_CONTEXT_CHARS):
                 sections.append(section[:remaining])
             break
         sections.append(section)
-    return "\n\n".join(sections)
+    return "\n\n".join(sections), len(sections)
 
 
-def answer_with_retrieval(
-    query, user, messages, generator, top_k=5, provider=None,
-):
-    """Return an explicit answered/insufficient_context/error outcome.
+def _build_context(results, max_context_chars=MAX_CONTEXT_CHARS):
+    return _construire_contexte(results, max_context_chars)[0]
 
-    Sufficiency is decided conservatively by the grounded generator: it must
-    answer only from the supplied context or emit the abstention marker. A
-    similarity score is not used as a standalone sufficiency threshold.
+
+@dataclass
+class Preparation:
+    """What the generation needs once retrieval is done."""
+    results: list
+    context: str
+    cle_memoire: str | None = None
+    nb_sources: int = 0
+
+
+def preparer_reponse(query, user, messages, generator, top_k=None, provider=None):
+    """Everything before the model: retrieval, structured lists, remembered answers.
+
+    Returns (outcome, None) when the answer is already known (error, no passage,
+    structured list, remembered answer) or (None, preparation) when the model
+    must write it.
     """
+    if top_k is None:
+        top_k = nombre_passages()
     try:
         results = retrieve(query, user, top_k=top_k, provider=provider)
     except RetrievalConfigurationError:
         logger.exception("RAG configuration error")
-        return RagOutcome("error", None, [], 0, "retrieval_not_configured")
+        return RagOutcome("error", None, [], 0, "retrieval_not_configured"), None
     except RetrievalError:
         logger.exception("RAG retrieval error")
-        return RagOutcome("error", None, [], 0, "retrieval_unavailable")
+        return RagOutcome("error", None, [], 0, "retrieval_unavailable"), None
 
     if not results:
-        return RagOutcome("insufficient_context", None, [], 0)
+        return RagOutcome("insufficient_context", None, [], 0), None
 
     structured = structured_list_answer(query, results)
     if structured is not None:
@@ -152,35 +209,96 @@ def answer_with_retrieval(
         return RagOutcome(
             "answered", response, response.sources, len(results),
             coverage="complete", mode="structured_list",
-        )
+        ), None
 
-    context = _build_context(results)
-    try:
-        response = generator.generate(
-            messages=messages,
-            context=context,
-            grounding_required=True,
-            abstention_marker=GROUNDED_ABSTENTION_MARKER,
-        )
-    except Exception:
-        logger.exception("RAG generation error")
-        return RagOutcome("error", None, [], len(results), "generation_unavailable")
+    cle_memoire = memoire.cle(query, results, generator, messages)
+    connue = memoire.lire(cle_memoire)
+    if connue:
+        response = None
+        if connue["status"] == "answered":
+            response = GeneratedResponse(
+                text=connue["text"], model_name=connue["model_name"],
+                backend=connue["backend"], sources=connue["sources"],
+                metadata={"mode": "memoire"},
+            )
+        return RagOutcome(
+            connue["status"], response, connue["sources"], len(results),
+            coverage=connue.get("coverage"), mode="memoire",
+        ), None
+    context, nb_sources = _construire_contexte(results, taille_contexte())
+    return None, Preparation(results, context, cle_memoire, nb_sources)
 
-    if not response.text.strip():
+
+def finaliser_reponse(preparation, response):
+    """Abstention, sources and coverage of a written answer; remember it if possible."""
+    results = preparation.results
+    if response is None or not (response.text or "").strip():
         logger.error("RAG generation returned an empty response")
         return RagOutcome("error", None, [], len(results), "generation_unavailable")
 
+    if GROUNDED_ABSTENTION_MARKER not in response.text:
+        response.text = nettoyer_marques_sources(
+            response.text, preparation.nb_sources or len(results))
+        if not response.text:
+            logger.error("RAG generation contained only source marks")
+            return RagOutcome("error", None, [], len(results), "generation_unavailable")
+
     if GROUNDED_ABSTENTION_MARKER in response.text:
-        return RagOutcome(
+        outcome = RagOutcome(
             "insufficient_context", None, [_source_for(item) for item in results],
             len(results),
         )
-    response.sources = mark_text_matches(
-        response.text, results, [_source_for(item) for item in results]
-    )
-    truncated = bool((getattr(response, "metadata", None) or {}).get("truncated"))
-    return RagOutcome(
-        "answered", response, response.sources, len(results),
-        coverage=answer_coverage(response.text), mode="generation",
-        truncated=truncated,
-    )
+    else:
+        response.sources = mark_text_matches(
+            response.text, results, [_source_for(item) for item in results]
+        )
+        truncated = bool((getattr(response, "metadata", None) or {}).get("truncated"))
+        outcome = RagOutcome(
+            "answered", response, response.sources, len(results),
+            coverage=answer_coverage(response.text), mode="generation",
+            truncated=truncated,
+        )
+    if preparation.cle_memoire and not outcome.truncated:
+        memoire.ecrire(preparation.cle_memoire, {
+            "status": outcome.status,
+            "text": response.text if outcome.status == "answered" else "",
+            "model_name": response.model_name,
+            "backend": response.backend,
+            "sources": outcome.sources,
+            "coverage": outcome.coverage,
+        })
+    return outcome
+
+
+def generation_kwargs(preparation, messages):
+    return {
+        "messages": messages,
+        "context": preparation.context,
+        "grounding_required": True,
+        "abstention_marker": GROUNDED_ABSTENTION_MARKER,
+    }
+
+
+def answer_with_retrieval(
+    query, user, messages, generator, top_k=None, provider=None,
+):
+    """Return an explicit answered/insufficient_context/error outcome.
+
+    Sufficiency is decided conservatively by the grounded generator: it must
+    answer only from the supplied context or emit the abstention marker. A
+    similarity score is not used as a standalone sufficiency threshold.
+    """
+    outcome, preparation = preparer_reponse(query, user, messages, generator, top_k, provider)
+    if outcome is not None:
+        return outcome
+    file = file_generation.FILE_GENERATIONS
+    ticket = file.entrer()
+    try:
+        file.essayer_demarrer(ticket, attente=None)
+        response = generator.generate(**generation_kwargs(preparation, messages))
+    except Exception:
+        logger.exception("RAG generation error")
+        return RagOutcome("error", None, [], len(preparation.results), "generation_unavailable")
+    finally:
+        file.sortir(ticket)
+    return finaliser_reponse(preparation, response)

@@ -45,6 +45,14 @@ class TextGenerator:
     def generate(self, messages=None, context=None, **kwargs) -> GeneratedResponse:
         raise NotImplementedError
 
+    def generate_stream(self, messages=None, context=None, **kwargs):
+        """Yield ("delta", text) pieces while writing, then ("fin", GeneratedResponse).
+
+        The final response is authoritative (cleaned, abstention applied); the
+        pieces are only a preview.  By default the answer comes in one go.
+        """
+        yield "fin", self.generate(messages=messages, context=context, **kwargs)
+
 
 class StubGenerator(TextGenerator):
     backend_name = "stub"
@@ -419,7 +427,7 @@ class LlamaServerGenerator(TextGenerator):
         self.endpoint = f"http://{parts.netloc}/v1/chat/completions"
         return self.endpoint
 
-    def generate(self, messages=None, context=None, **kwargs) -> GeneratedResponse:
+    def _requete(self, messages, context, kwargs, stream):
         grounding_required = bool(kwargs.get("grounding_required"))
         marker = kwargs.get("abstention_marker") or DEFAULT_ABSTENTION_MARKER
         chat_messages = build_chat_messages(
@@ -436,7 +444,7 @@ class LlamaServerGenerator(TextGenerator):
             "min_p": 0.0,
             "repeat_penalty": 1.0,
             "seed": 0,
-            "stream": False,
+            "stream": stream,
             "cache_prompt": True,
         }
         http_request = urlrequest.Request(
@@ -445,19 +453,11 @@ class LlamaServerGenerator(TextGenerator):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with urlrequest.urlopen(http_request, timeout=self.timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
-            choice = body["choices"][0]
-            text = (choice["message"]["content"] or "").strip()
-        except (URLError, OSError, ValueError, KeyError, IndexError, TypeError,
-                AttributeError) as exc:
-            raise GeneratorUnavailableError(
-                "The local llama.cpp server did not return an answer."
-            ) from exc
+        return http_request, endpoint, grounding_required, marker
 
-        generated_tokens = int((body.get("usage") or {}).get("completion_tokens") or 0)
-        truncated = choice.get("finish_reason") == "length"
+    def _reponse(self, text, truncated, generated_tokens, grounding_required, marker,
+                 messages, context, endpoint, body):
+        text = (text or "").strip()
         if grounding_required:
             text = remove_user_solicitations(text)
             if truncated:
@@ -472,6 +472,9 @@ class LlamaServerGenerator(TextGenerator):
                 "messages_count": len(messages or []),
                 "context": bool(context),
                 "generated_tokens": generated_tokens,
+                "prompt_tokens": int((body.get("usage") or {}).get("prompt_tokens")
+                                     or (body.get("timings") or {}).get("prompt_n") or 0),
+                "timings": body.get("timings") or {},
                 "truncated": truncated,
                 "generator": {
                     "backend": self.backend_name,
@@ -483,6 +486,59 @@ class LlamaServerGenerator(TextGenerator):
                 },
             },
         )
+
+    def generate(self, messages=None, context=None, **kwargs) -> GeneratedResponse:
+        http_request, endpoint, grounding_required, marker = self._requete(
+            messages, context, kwargs, stream=False)
+        try:
+            with urlrequest.urlopen(http_request, timeout=self.timeout) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            choice = body["choices"][0]
+            text = (choice["message"]["content"] or "").strip()
+        except (URLError, OSError, ValueError, KeyError, IndexError, TypeError,
+                AttributeError) as exc:
+            raise GeneratorUnavailableError(
+                "The local llama.cpp server did not return an answer."
+            ) from exc
+
+        generated_tokens = int((body.get("usage") or {}).get("completion_tokens") or 0)
+        truncated = choice.get("finish_reason") == "length"
+        return self._reponse(text, truncated, generated_tokens, grounding_required, marker,
+                             messages, context, endpoint, body)
+
+    def generate_stream(self, messages=None, context=None, **kwargs):
+        """Same answer, sent by llama-server piece by piece (server-sent events)."""
+        http_request, endpoint, grounding_required, marker = self._requete(
+            messages, context, kwargs, stream=True)
+        morceaux, finish_reason, body, generated_tokens = [], None, {}, 0
+        try:
+            with urlrequest.urlopen(http_request, timeout=self.timeout) as response:
+                for ligne in response:
+                    ligne = ligne.decode("utf-8").strip()
+                    if not ligne.startswith("data:"):
+                        continue
+                    donnees = ligne[len("data:"):].strip()
+                    if donnees == "[DONE]":
+                        break
+                    paquet = json.loads(donnees)
+                    body = paquet
+                    choix = (paquet.get("choices") or [{}])[0]
+                    morceau = (choix.get("delta") or {}).get("content") or ""
+                    if morceau:
+                        morceaux.append(morceau)
+                        yield "delta", morceau
+                    if choix.get("finish_reason"):
+                        finish_reason = choix["finish_reason"]
+                    generated_tokens = int((paquet.get("usage") or {}).get("completion_tokens")
+                                           or generated_tokens)
+        except (URLError, OSError, ValueError, KeyError, IndexError, TypeError,
+                AttributeError) as exc:
+            raise GeneratorUnavailableError(
+                "The local llama.cpp server did not return an answer."
+            ) from exc
+        yield "fin", self._reponse("".join(morceaux), finish_reason == "length",
+                                   generated_tokens or len(morceaux), grounding_required, marker,
+                                   messages, context, endpoint, body)
 
 
 @lru_cache(maxsize=1)

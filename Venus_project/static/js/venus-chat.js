@@ -18,6 +18,8 @@
   const initialId = Number.parseInt(app.dataset.conversationId || "", 10);
   let conversationId = Number.isInteger(initialId) && initialId > 0 ? initialId : null;
   let requestInFlight = false;
+  // Stops the answer being written (button « Arrêter », Escape).
+  let stopController = null;
   let lastQuestion = "";
   let unseenAnswers = 0;
 
@@ -99,7 +101,17 @@
     link.className = "vm-side-conv";
     link.href = url.pathname;
     link.title = label;
-    link.textContent = label;
+    // Same markup as the server list: clock, title, time.
+    const clock = document.querySelector(".vm-side-conv .vm-icon");
+    if (clock) link.append(clock.cloneNode(true));
+    const text = document.createElement("span");
+    text.className = "vm-side-conv-titre";
+    text.textContent = label;
+    const time = document.createElement("time");
+    time.className = "vm-side-conv-temps";
+    time.dateTime = new Date().toISOString();
+    time.textContent = "à l’instant";
+    link.append(text, time);
     link.setAttribute("aria-current", "page");
     list.querySelectorAll("[aria-current]").forEach((other) => other.removeAttribute("aria-current"));
     item.append(link);
@@ -151,7 +163,12 @@
     const elapsed = document.createElement("span");
     elapsed.className = "vm-chat-pending-time";
     elapsed.setAttribute("aria-hidden", "true");
-    message.body.replaceChildren(indicator, label, elapsed);
+    const live = document.createElement("p");
+    live.className = "vm-chat-live";
+    live.hidden = true;
+    message.body.replaceChildren(indicator, label, elapsed, live);
+    message.article.vmLabel = label;
+    message.article.vmLive = live;
     const started = Date.now();
     const timer = window.setInterval(() => {
       if (!message.article.isConnected) {
@@ -182,7 +199,11 @@
       }
     }
 
-    if (kind === "service") {
+    if (kind === "stopped") {
+      notice.removeAttribute("role");
+    }
+
+    if (kind === "service" || kind === "stopped") {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "vm-chat-retry";
@@ -201,12 +222,34 @@
 
   function setBusy(busy) {
     requestInFlight = busy;
-    sendButton.disabled = busy;
+    // While Venus answers, the send button becomes « Arrêter ».
+    sendButton.disabled = false;
+    sendButton.classList.toggle("vm-chat-send--arreter", busy);
+    sendButton.setAttribute("aria-label", busy ? "Arrêter la réponse" : "Envoyer la question");
+    sendButton.title = busy ? "Arrêter la réponse (Échap)" : "Envoyer (Entrée)";
     newConversationButton.disabled = busy;
     input.disabled = busy;
     form.setAttribute("aria-busy", String(busy));
-    sendButton.querySelector("span").textContent = busy ? "Envoi…" : "Envoyer";
+    sendButton.querySelector("span").textContent = busy ? "Arrêter" : "Envoyer";
   }
+
+  function stopAnswer() {
+    if (requestInFlight && stopController) stopController.abort();
+  }
+
+  function isAbort(error) {
+    return Boolean(error) && error.name === "AbortError";
+  }
+
+  sendButton.addEventListener("click", (event) => {
+    if (!requestInFlight) return;
+    event.preventDefault();
+    stopAnswer();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && requestInFlight) stopAnswer();
+  });
 
   function getHttpError(response) {
     if (response.status === 400) {
@@ -250,6 +293,66 @@
       message: `La requête a échoué (HTTP ${response.status}). Votre question reste dans le champ.`,
       kind: "http"
     };
+  }
+
+  // Live answer (15/12/2026): « attente » (questions before this one),
+  // « redaction », « texte » pieces (a preview), then « fin » (the same payload
+  // as the JSON answer, authoritative) or « erreur ».
+  async function readLiveAnswer(response, pending) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let final = null;
+    const handle = (event) => {
+      if (event.type === "attente") {
+        const n = Number(event.position) || 0;
+        pending.vmLabel.textContent = n > 0
+          ? `En file d’attente : ${n} question${n > 1 ? "s" : ""} avant la vôtre…`
+          : "Votre question va être traitée…";
+      } else if (event.type === "redaction") {
+        pending.vmLabel.textContent = "Venus rédige sa réponse…";
+      } else if (event.type === "texte" && typeof event.delta === "string") {
+        const nearBottom = isNearBottom();
+        pending.classList.add("vm-chat-message--live");
+        pending.vmLive.hidden = false;
+        pending.vmLive.textContent += event.delta;
+        if (nearBottom) scrollToLatest();
+      } else if (event.type === "fin" || event.type === "erreur") {
+        final = event;
+      }
+    };
+    for (;;) {
+      const {value, done} = await reader.read();  // AbortError when stopped
+      if (value) buffer += decoder.decode(value, {stream: !done});
+      let cut;
+      while ((cut = buffer.indexOf("\n\n")) !== -1) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        if (block.startsWith("data: ")) {
+          try {
+            handle(JSON.parse(block.slice(6)));
+          } catch {
+            /* ignore a malformed block; the final event decides */
+          }
+        }
+      }
+      if (done) break;
+    }
+    if (!final) {
+      throw new ChatRequestError(
+        `La réponse a été interrompue. ${deliveryUncertainMessage}`,
+        "protocol"
+      );
+    }
+    if (final.type === "erreur") {
+      const failure = getHttpError({status: 503});
+      if (final.code === "retrieval_not_configured") {
+        failure.message = "La recherche documentaire n’est pas configurée sur ce serveur : l’assistant ne peut pas encore répondre à partir des documents. Prévenez l’administrateur.";
+      }
+      throw new ChatRequestError(failure.message, failure.kind);
+    }
+    delete final.type;
+    return final;
   }
 
   async function readErrorCode(response) {
@@ -553,7 +656,9 @@
     const started = Date.now();
     const userMessage = makeMessage("user", content).article;
     const pendingMessage = makePendingMessage();
+    stream.querySelectorAll('.vm-chat-error[data-kind="stopped"]').forEach((notice) => notice.remove());
     stream.append(userMessage, pendingMessage);
+    stopController = new AbortController();
     setBusy(true);
     scrollToLatest();
 
@@ -563,16 +668,18 @@
     try {
       let response;
       try {
-        response = await fetch(app.dataset.messageUrl, {
+        response = await fetch(app.dataset.messageFluxUrl || app.dataset.messageUrl, {
           method: "POST",
           credentials: "same-origin",
+          signal: stopController.signal,
           headers: {
             "Content-Type": "application/json",
             "X-CSRFToken": csrfToken
           },
           body: JSON.stringify(payload)
         });
-      } catch {
+      } catch (error) {
+        if (isAbort(error)) throw error;
         throw new ChatRequestError(
           `La connexion réseau a échoué. ${deliveryUncertainMessage}`,
           "network"
@@ -608,19 +715,22 @@
         response.headers.get("content-type") || ""
       ).toLowerCase();
 
-      if (!contentType.includes("application/json")) {
+      let data;
+      if (contentType.includes("text/event-stream") && response.body) {
+        data = await readLiveAnswer(response, pendingMessage);
+      } else if (contentType.includes("application/json")) {
+        try {
+          data = await response.json();
+        } catch (error) {
+          if (isAbort(error)) throw error;
+          throw new ChatRequestError(
+            `La réponse du serveur est illisible. ${deliveryUncertainMessage}`,
+            "protocol"
+          );
+        }
+      } else {
         throw new ChatRequestError(
           `Le serveur a renvoyé un format inattendu. ${deliveryUncertainMessage}`,
-          "protocol"
-        );
-      }
-
-      let data;
-      try {
-        data = await response.json();
-      } catch {
-        throw new ChatRequestError(
-          `La réponse du serveur est illisible. ${deliveryUncertainMessage}`,
           "protocol"
         );
       }
@@ -655,6 +765,13 @@
       let safeMessage;
       let errorKind = "technical";
       let loginRequired = false;
+      if (isAbort(error)) {
+        // Nothing is recorded before the end of an answer: the question simply
+        // stays in the field.
+        addNotice("Réponse arrêtée. Votre question est restée dans le champ.", "stopped");
+        status.textContent = "Réponse arrêtée.";
+        return;
+      }
       if (error instanceof ChatRequestError) {
         safeMessage = error.message;
         errorKind = error.kind;
@@ -665,6 +782,7 @@
       addNotice(safeMessage, errorKind, loginRequired);
       status.textContent = "La question n’a pas été affichée comme un échange enregistré.";
     } finally {
+      stopController = null;
       setBusy(false);
       input.focus();
     }
@@ -709,6 +827,12 @@
       if (requestInFlight) return;
       input.value = button.dataset.suggestion;
       autoGrow();
+      // The cards ask at once (« Poser la question »); the small topics only
+      // fill the field, so that the question can be adjusted first.
+      if ("envoyer" in button.dataset) {
+        form.requestSubmit();
+        return;
+      }
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     });

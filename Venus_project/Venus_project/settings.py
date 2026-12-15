@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -293,6 +294,24 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
+
+# Assistant (15/12/2026): remembered answers to the first question of a
+# conversation (seconds, 0 = off), answers written at the same time, and the
+# waiting line of the live answers (seconds between two notices, maximum wait).
+M2_CACHE_REPONSES_SECONDES = int(os.getenv("M2_CACHE_REPONSES_SECONDES", "86400"))
+if sys.argv[1:2] == ["test"]:
+    # Tests must not reuse an answer remembered by another test; the tests of
+    # the memory switch it on themselves.
+    M2_CACHE_REPONSES_SECONDES = 0
+M2_GENERATIONS_SIMULTANEES = int(os.getenv("M2_GENERATIONS_SIMULTANEES", "1"))
+# Passages read by the model before answering: on a processor, the time before
+# the first word grows with them.  Kaggle, 15/12/2026, 13 questions: 5 passages
+# 36 s on average, 3 passages 24 s, 2 passages 16 s, same answers right (12/13).
+# 3 keeps room for questions whose answer is spread over several passages.
+M2_RAG_NOMBRE_PASSAGES = int(os.getenv("M2_RAG_NOMBRE_PASSAGES", "3"))
+M2_RAG_CONTEXTE_MAX_CARACTERES = int(os.getenv("M2_RAG_CONTEXTE_MAX_CARACTERES", "12000"))
+M2_ATTENTE_INTERVALLE_SECONDES = 1.0
+M2_ATTENTE_MAX_SECONDES = 300
 
 # Forgotten password: the e-mailed link is valid one hour (and only once).
 PASSWORD_RESET_TIMEOUT = 3600
